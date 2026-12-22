@@ -86,3 +86,8 @@ drop policy if exists news_insert on public.newsletter;
 create policy news_insert on public.newsletter for insert with check (true);
 drop policy if exists news_admin on public.newsletter;
 create policy news_admin on public.newsletter for select using (public.is_admin());
+
+grant usage on schema public to anon, authenticated;
+grant insert on public.leads, public.newsletter to anon, authenticated;
+grant select, insert, update, delete on public.profiles, public.applications, public.agents, public.messages, public.orders to authenticated;
+grant select on public.leads, public.newsletter to authenticated;
