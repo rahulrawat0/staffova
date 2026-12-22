@@ -631,7 +631,7 @@ function render() {
   document.getElementById("mainNav").classList.remove("open");
   const hash = location.hash.replace(/^#\/?/, "");
   const [page, param] = hash.split("/");
-  window.scrollTo(0, 0);
+  requestAnimationFrame(() => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; });
   if (!page) homeView();
   else if (page === "blog" && param) articleView(param);
   else if (page === "blog") blogView();
@@ -667,4 +667,13 @@ document.getElementById("newsletterForm").onsubmit = async e => {
   } catch (err) { msg.textContent = err.message + " Please try again."; }
 };
 window.addEventListener("hashchange", render);
+document.querySelectorAll(".site-footer a[href^='#/']").forEach(a => {
+  a.addEventListener("click", e => {
+    e.preventDefault();
+    const target = a.getAttribute("href");
+    if (location.hash === target) { render(); }
+    else { location.hash = target; }
+    setTimeout(() => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; }, 50);
+  });
+});
 (async () => { if (SB_ON) { try { await sbLoadUser(); } catch (e) { /* stay logged out */ } } render(); })();
