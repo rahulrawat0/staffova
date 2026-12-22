@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://rahulrawat0.github.io/staffova/sitemap.xml

@@ -1,0 +1,449 @@
+"use strict";
+/* STAFFOVA — standalone client-side app.
+   Storage: localStorage. Backend-ready via config.js (Supabase values empty = local mode). */
+const CONFIG = window.STAFFOVA_CONFIG || {};
+const DB = {
+  get(k, d) { try { const v = localStorage.getItem("staffova_" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { localStorage.setItem("staffova_" + k, JSON.stringify(v)); }
+};
+const PACKAGES = {
+  Starter: { setup: 9999, monthly: 4999, blurb: "One agent, one core job, weekly deliverables." },
+  Growth: { setup: 14999, monthly: 7999, blurb: "One agent, multiple jobs, faster turnaround, monthly strategy." },
+  Pro: { setup: 19999, monthly: 11999, blurb: "Priority agent, complex workflows, daily support." }
+};
+const inr = n => "₹" + Number(n).toLocaleString("en-IN");
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+async function sha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+const users = () => DB.get("users", []);
+const saveUsers = u => DB.set("users", u);
+const session = () => DB.get("session", null);
+const currentUser = () => users().find(u => u.email === session()) || null;
+function updateUser(email, patch) {
+  const all = users(); const i = all.findIndex(u => u.email === email);
+  if (i >= 0) { all[i] = Object.assign({}, all[i], patch); saveUsers(all); return all[i]; }
+  return null;
+}
+
+/* ---------------- Blog data ---------------- */
+const ARTICLES = [
+  { id: "what-is-an-ai-agent", cat: "Guides", title: "What Is an AI Agent, Really?", mins: 5, body: ["An AI agent is software that works toward a goal, not just answers one question. You give it context about your business, your customers and your rules, and it plans steps, produces work, checks it and improves it.", "Think of the difference between a calculator and an employee. A calculator waits for exact input. A good employee understands the goal, asks only the questions that matter, and brings you finished work with suggestions.", "That is the STAFFOVA model: one application form captures your business once, then your custom agent uses that context in every task instead of starting from zero each time."] },
+  { id: "ai-agent-vs-chatbot", cat: "Guides", title: "AI Agent vs Chatbot: The Practical Difference", mins: 4, body: ["A chatbot reacts. An agent acts. A chatbot can answer 'what are your prices?' An agent can notice that the same question keeps coming, draft a clearer pricing page, write follow-up messages and suggest an offer that removes the objection.", "For a small business, the value is not conversation for its own sake. The value is finished output: scripts, replies, plans, reports and checklists that move revenue or save hours.", "Choose a chatbot for simple FAQs. Choose an agent when you want outcomes."] },
+  { id: "content-agent-playbook", cat: "Marketing", title: "The Content Agent Playbook for Small Brands", mins: 6, body: ["Most content fails because it starts with the post, not the buyer. A content agent starts with your offer, your audience's pain and the proof you can show.", "A strong weekly rhythm: one problem post, one proof post, one teaching post, one offer post. Every piece ends with one clear next step, not five.", "Your agent should also suggest better angles than the one you asked for. If a transformation story will sell more than a discount post, it should say so and explain why."] },
+  { id: "support-agent-savings", cat: "Operations", title: "How a Support Agent Cuts Response Time", mins: 5, body: ["Support load is usually repetitive: pricing, timing, location, status, refunds. An agent trained on your policies can draft accurate replies in seconds, in your tone.", "The rule that keeps quality high: the agent drafts, a human approves anything sensitive. Speed goes up, risk stays controlled.", "Measure three numbers weekly: first-response time, resolution time and repeat questions. Repeat questions are product feedback in disguise."] },
+  { id: "pricing-your-ai-staff", cat: "Business", title: "Pricing AI Staff: Setup vs Monthly, Explained", mins: 4, body: ["Setup pays for building your agent: your business context, workflows, tone, guardrails and testing. Monthly pays for running, improving and supporting it.", "Compare against the real alternative: hours of your own time, a freelancer, or a part-time hire. If an agent saves ten hours a week, the maths is usually easy.", "At STAFFOVA the final quote depends on your need. A single focused job costs less than a multi-workflow operation, and we quote before work starts."] },
+  { id: "ai-output-review-checklist", cat: "Operations", title: "The 5-Minute AI Output Review Checklist", mins: 4, body: ["AI output is a strong draft, not a final truth. Before publishing or sending, check: facts and numbers, names and dates, promises you cannot keep, tone, and the call to action.", "Never publish prices, medical, legal or financial claims from any AI without verifying them yourself.", "Five minutes of review protects your brand and still keeps almost all of the speed benefit."] }
+];
+
+/* ---------------- Agent brain (rule-based) ---------------- */
+function inferGoal(text, app) {
+  const t = (text + " " + (app ? app.goal + " " + app.business + " " + app.tasks : "")).toLowerCase();
+  if (/gym|fitness|member|workout/.test(t)) return "more gym memberships and trial bookings";
+  if (/reel|instagram|content|video|youtube|social/.test(t)) return "more customers through consistent content that converts";
+  if (/support|reply|customer|whatsapp|query|queries/.test(t)) return "faster customer replies and fewer missed leads";
+  if (/sale|lead|order|shop|store|product/.test(t)) return "more sales and qualified leads";
+  if (/report|data|excel|sheet|operation/.test(t)) return "cleaner operations and reliable reporting";
+  return app && app.goal ? app.goal : "measurable business growth";
+}
+function recommendPackage(text, app) {
+  const t = (text + " " + (app ? app.tasks + " " + app.budget : "")).toLowerCase();
+  if (/daily|multiple|team|complex|everything|all/.test(t)) return "Pro";
+  if (/content|support|sales|weekly|regular/.test(t)) return "Growth";
+  return "Starter";
+}
+function agentReply(user, text) {
+  const app = user.application || {};
+  const lower = text.toLowerCase();
+  if (/(generate|create|make).{0,30}(video|image|photo|picture|reel)|(ai video|ai image|video generate|image generate)/.test(lower)) {
+    return "I do not generate AI videos or AI images. What I can do very well: edit your own recorded footage, write the script and shot list, plan hooks and captions, and give you an editing checklist so your video performs. Share your footage plan and I will structure the full edit.";
+  }
+  const goal = inferGoal(text, app);
+  const pkg = recommendPackage(text, app);
+  const p = PACKAGES[pkg];
+  return [
+    "Understood. Based on your application, your real goal looks like: " + goal + ".",
+    "",
+    "Here is how I would start:",
+    "1. Fix the offer and the one clear next step for your customer.",
+    "2. Produce the first deliverable this week and measure response.",
+    "3. Double down on what works, cut what does not.",
+    "",
+    "My suggestions for even better results:",
+    "• Lead with proof (results, reviews, before/after) instead of discounts — proof builds trust faster.",
+    "• Add one low-risk first step (free trial, demo or checklist) so hesitant customers say yes.",
+    "• Reply to every enquiry within minutes; speed is the cheapest conversion lever you have.",
+    "",
+    "Recommended package: " + pkg + " — " + inr(p.setup) + " setup + " + inr(p.monthly) + "/month. Final quote depends on your need.",
+    "Tap Checkout to place a demo order and see how work tracking looks."
+  ].join("\n");
+}
+
+/* ---------------- Views ---------------- */
+const appEl = document.getElementById("app");
+function authLinks() {
+  const u = currentUser();
+  document.getElementById("authLinks").innerHTML = u
+    ? '<a href="#/dashboard">Dashboard</a> <a href="#/mywork">My Work</a> <a href="#" id="logoutLink">Logout</a>'
+    : '<a href="#/login">Login</a> <a class="btn small" href="#/signup">Hire your AI staff</a>';
+  const lo = document.getElementById("logoutLink");
+  if (lo) lo.onclick = e => { e.preventDefault(); DB.set("session", null); location.hash = "#/"; render(); };
+}
+function homeView() {
+  const steps = [["Sign up", "Create your account in a minute."], ["Application form", "Tell us your business, goal and audience once."], ["Agent created", "Your custom agent is built around your context."], ["Chat your need", "Explain in plain words. It infers the rest."], ["Package quote", "Clear pricing based on your actual need."], ["Work starts", "Track steps and deliverables in My Work."]];
+  const cases = [["Content & Social", "Scripts, hooks, captions and posting plans that sell, not just fill a feed."], ["Customer Support", "Fast, on-tone draft replies for WhatsApp, email and DMs."], ["Sales & Leads", "Follow-ups, offers and objection handling that close."], ["Operations", "Reports, checklists, SOPs and weekly summaries."]];
+  appEl.innerHTML = `
+  <section class="hero">
+    <div><div class="eyebrow">Custom AI agents for business</div>
+    <h1>Your AI workforce, <span style="color:var(--accent2)">on duty.</span></h1>
+    <p class="lead">Hire your AI staff. One application form, one custom agent that understands your business, suggests better ways to win, and gets work done — without you explaining everything twice.</p>
+    <div class="cta-row"><a class="btn" href="#/signup">Create my agent</a><a class="btn secondary" href="#/tools">Try free tools</a></div>
+    <p class="small">No AI video or image generation. We edit your footage and build everything around it.</p></div>
+    <div class="board" aria-label="Live agent work board">
+      <div class="board-head"><strong>Agent Work Board</strong><span><span class="dot"></span> Live</span></div>
+      <div class="task"><span>Content Agent — 7-day reel plan</span><span class="badge">Done</span></div>
+      <div class="task"><span>Support Agent — 42 replies drafted</span><span class="badge">Done</span></div>
+      <div class="task"><span>Sales Agent — follow-up sequence</span><span class="badge working">Working</span></div>
+      <div class="task"><span>Ops Agent — weekly report</span><span class="badge working">Working</span></div>
+      <div class="task"><span>Suggestion: add free-trial offer</span><span class="badge">New idea</span></div>
+    </div>
+  </section>
+  <h2>How it works</h2><div class="grid">${steps.map((s, i) => `<div class="card"><div class="step-num">${i + 1}</div><h3>${s[0]}</h3><p>${s[1]}</p></div>`).join("")}</div>
+  <h2>What your agent can do</h2><div class="grid">${cases.map(c => `<div class="card"><h3>${c[0]}</h3><p>${c[1]}</p></div>`).join("")}</div>
+  <h2>Why not just hire or freelance?</h2>
+  <table><tr><th></th><th>STAFFOVA agent</th><th>Freelancer</th><th>Full-time hire</th></tr>
+  <tr><td>Availability</td><td>24×7</td><td>Project hours</td><td>Office hours</td></tr>
+  <tr><td>Knows your business</td><td>Built from your application</td><td>Re-brief every task</td><td>After months</td></tr>
+  <tr><td>Suggests better ideas</td><td>Every deliverable</td><td>Sometimes</td><td>Depends</td></tr>
+  <tr><td>Cost</td><td>From ${inr(4999)}/month</td><td>Per project</td><td>Salary + overheads</td></tr></table>
+  <h2>Pricing</h2><p class="lead">Final quote depends on your need. You approve the quote before work starts.</p>
+  <div class="grid">${Object.entries(PACKAGES).map(([name, p]) => `<div class="card ${name === "Growth" ? "popular" : ""}"><h3>${name}</h3><div class="price">${inr(p.setup)} <small>setup</small></div><p>+ ${inr(p.monthly)}/month</p><p>${p.blurb}</p><a class="btn ${name === "Growth" ? "green" : ""}" href="#/signup">Start with ${name}</a></div>`).join("")}</div>
+  <h2>Frequently asked questions</h2>
+  ${[["Do I need technical knowledge?", "No. Fill one application form in plain words and chat with your agent like a team member."], ["Will it generate AI videos or images?", "No. STAFFOVA never generates AI video or images. We edit your own footage and provide scripts, shot lists and captions."], ["Is the output final?", "AI output is a strong draft. You review and approve before anything is published or sent. See our Terms."], ["How is pricing decided?", "Packages start at the prices above. Your final quote depends on your need and is confirmed before work starts."], ["Can I cancel?", "Yes. See the Refund & Cancellation policy for exact terms."]].map(f => `<details><summary>${f[0]}</summary><p>${f[1]}</p></details>`).join("")}`;
+}
+function blogView() {
+  appEl.innerHTML = `<h1>Blog</h1><p class="lead">Practical guides on AI agents for real businesses.</p>
+  <div class="filters"><input id="blogSearch" placeholder="Search articles..."><select id="blogCat"><option value="">All categories</option>${[...new Set(ARTICLES.map(a => a.cat))].map(c => `<option>${c}</option>`).join("")}</select></div>
+  <div class="grid" id="blogGrid"></div>`;
+  const draw = () => {
+    const q = document.getElementById("blogSearch").value.toLowerCase();
+    const cat = document.getElementById("blogCat").value;
+    const list = ARTICLES.filter(a => (!cat || a.cat === cat) && (a.title + a.body.join(" ")).toLowerCase().includes(q));
+    document.getElementById("blogGrid").innerHTML = list.length ? list.map(a => `<div class="card"><span class="badge">${a.cat}</span><h3><a href="#/blog/${a.id}">${a.title}</a></h3><p>${a.body[0].slice(0, 130)}...</p><p class="small">${a.mins} min read</p></div>`).join("") : "<p>No articles match your search.</p>";
+  };
+  document.getElementById("blogSearch").oninput = draw;
+  document.getElementById("blogCat").onchange = draw;
+  draw();
+}
+function articleView(id) {
+  const a = ARTICLES.find(x => x.id === id);
+  if (!a) { appEl.innerHTML = "<h1>Article not found</h1><p><a href='#/blog'>Back to blog</a></p>"; return; }
+  appEl.innerHTML = `<article class="article"><span class="badge">${a.cat}</span><h1>${a.title}</h1><p class="small">${a.mins} min read</p>${a.body.map(p => `<p>${p}</p>`).join("")}<p><a class="btn" href="#/signup">Build my agent</a></p></article>`;
+}
+function toolsView() {
+  appEl.innerHTML = `<h1>Free Tools</h1><p class="lead">Three quick calculators. No signup needed.</p>
+  <div class="grid">
+   <div class="card"><h3>Savings Calculator</h3>
+    <div class="field"><label>Hours/week spent on repetitive work</label><input type="number" id="svHours" value="10" min="0"></div>
+    <div class="field"><label>Your time value (₹/hour)</label><input type="number" id="svRate" value="500" min="0"></div>
+    <button class="btn" id="svBtn">Calculate</button><p id="svOut" class="ok"></p></div>
+   <div class="card"><h3>Agent Finder Quiz</h3>
+    <div class="field"><label>What eats most of your time?</label><select id="afNeed"><option value="Content Agent">Content & social media</option><option value="Support Agent">Customer replies</option><option value="Sales Agent">Leads & follow-ups</option><option value="Operations Agent">Reports & admin</option></select></div>
+    <div class="field"><label>How often?</label><select id="afFreq"><option>Daily</option><option>Weekly</option><option>Monthly</option></select></div>
+    <button class="btn" id="afBtn">Find my agent</button><p id="afOut" class="ok"></p></div>
+   <div class="card"><h3>Package Estimator</h3>
+    <div class="field"><label>Number of jobs for your agent</label><input type="number" id="peJobs" value="2" min="1" max="10"></div>
+    <div class="field"><label>Turnaround</label><select id="peSpeed"><option value="0">Standard</option><option value="1">Fast</option><option value="2">Priority</option></select></div>
+    <button class="btn" id="peBtn">Estimate</button><p id="peOut" class="ok"></p></div>
+  </div>`;
+  document.getElementById("svBtn").onclick = () => {
+    const h = +document.getElementById("svHours").value || 0, r = +document.getElementById("svRate").value || 0;
+    const monthly = h * r * 4.33;
+    document.getElementById("svOut").textContent = "You spend about " + inr(Math.round(monthly)) + "/month of time on this. An agent from " + inr(4999) + "/month could return most of it.";
+  };
+  document.getElementById("afBtn").onclick = () => {
+    const need = document.getElementById("afNeed").value, freq = document.getElementById("afFreq").value;
+    const pkg = freq === "Daily" ? "Growth" : "Starter";
+    document.getElementById("afOut").innerHTML = "You need a <strong>" + need + "</strong>. Suggested package: <strong>" + pkg + "</strong> (" + inr(PACKAGES[pkg].setup) + " setup + " + inr(PACKAGES[pkg].monthly) + "/month). <a href='#/signup'>Create it</a>";
+  };
+  document.getElementById("peBtn").onclick = () => {
+    const jobs = +document.getElementById("peJobs").value || 1, speed = +document.getElementById("peSpeed").value;
+    const pkg = jobs >= 4 || speed === 2 ? "Pro" : jobs >= 2 || speed === 1 ? "Growth" : "Starter";
+    document.getElementById("peOut").textContent = "Estimated package: " + pkg + " — " + inr(PACKAGES[pkg].setup) + " setup + " + inr(PACKAGES[pkg].monthly) + "/month. Final quote depends on your need.";
+  };
+}
+function aboutView() {
+  appEl.innerHTML = `<div class="article"><h1>About STAFFOVA</h1>
+  <p>STAFFOVA builds custom AI agents for businesses that cannot hire a full team for every job. You fill one application form; we build an agent around your business, your customers and your goals.</p>
+  <p>Our agents are designed to understand quickly, ask little, and proactively suggest better ways to get you a better result — not just do exactly what was typed.</p>
+  <p>One clear boundary: STAFFOVA never generates AI videos or AI images. We edit your own footage and build scripts, plans and systems around it.</p>
+  <p><a class="btn" href="#/signup">Hire your AI staff</a></p></div>`;
+}
+function contactView() {
+  appEl.innerHTML = `<div class="form-card"><h1>Contact us</h1>
+  <form id="contactForm">
+   <div class="field"><label>Name</label><input id="ctName" required></div>
+   <div class="field"><label>Email</label><input type="email" id="ctEmail" required></div>
+   <div class="field"><label>Message</label><textarea id="ctMsg" rows="5" required></textarea></div>
+   <button class="btn" type="submit">Send message</button><p id="ctOut"></p>
+   <p class="small">Prefer email? Write to <a href="mailto:${esc(CONFIG.contactEmail || "")}">${esc(CONFIG.contactEmail || "")}</a>.</p>
+  </form></div>`;
+  document.getElementById("contactForm").onsubmit = e => {
+    e.preventDefault();
+    const leads = DB.get("leads", []);
+    leads.push({ name: ctName.value, email: ctEmail.value, message: ctMsg.value, at: new Date().toISOString() });
+    DB.set("leads", leads);
+    document.getElementById("ctOut").innerHTML = '<span class="ok">Message saved. We will reply soon. If urgent, email us directly using the link below.</span>';
+    e.target.reset();
+  };
+}
+const LEGAL = {
+  terms: ["Terms & Conditions", [
+    "1. Service. STAFFOVA provides custom AI agents and related digital services. By creating an account or placing an order you accept these Terms.",
+    "2. AI output is a draft. All AI-generated output is a draft that you must review, verify and approve before publishing, sending or relying on it. You are solely responsible for final content and decisions.",
+    "3. No result guarantees. We do not guarantee sales, leads, revenue, rankings, reach or any specific business result. Examples and estimates are illustrative only.",
+    "4. No AI video/image generation. STAFFOVA does not generate AI videos or AI images. Video services are limited to editing footage you provide, plus scripts and shot lists.",
+    "5. Your responsibilities. You confirm you have rights to all material you provide, your instructions are lawful, and you will not use the service for spam, deception, or illegal activity.",
+    "6. Fees. Setup and monthly fees are quoted before work starts. Final quote depends on your need. Taxes, if applicable, are extra.",
+    "7. Liability cap. To the maximum extent permitted by law, our total liability is capped at the fees you paid us in the three (3) months before the claim. We are not liable for indirect, incidental or consequential losses, including lost profits.",
+    "8. Indemnity. You agree to indemnify and hold STAFFOVA harmless from claims arising from your content, your use of output, or your breach of these Terms.",
+    "9. Suspension. We may suspend or terminate accounts that misuse the service or violate these Terms.",
+    "10. Governing law. These Terms are governed by the laws of India. Courts at Delhi have jurisdiction, and disputes will first be attempted to be resolved by arbitration seated in Delhi.",
+    "11. Changes. We may update these Terms; continued use after an update means acceptance."
+  ]],
+  privacy: ["Privacy Policy", [
+    "We collect account details (name, email), your application form answers, chat messages, orders and contact messages, only to provide and improve the service.",
+    "Passwords are stored only as SHA-256 hashes, never in plain text. In local mode, your data stays in your browser storage on your device.",
+    "We do not sell personal data. We share data only with service providers needed to run STAFFOVA, or where law requires.",
+    "Under India's Digital Personal Data Protection Act, 2023, you may request access, correction or erasure of your personal data by contacting us. We will respond within a reasonable time.",
+    "We retain data only as long as needed for the service, legal compliance and dispute resolution.",
+    "Contact us via the Contact page for any privacy request."
+  ]],
+  refund: ["Refund & Cancellation", [
+    "Setup fees cover agent design and build work that begins after order confirmation; once build work has started, setup fees are non-refundable except where we fail to deliver the agreed agent.",
+    "Monthly fees may be cancelled anytime; cancellation takes effect at the end of the current billing month and no partial-month refund is provided.",
+    "If we cannot deliver an agreed deliverable, you may choose a rework or a refund of the fee paid for that undelivered item.",
+    "Demo orders involve no payment and therefore no refund.",
+    "Approved refunds are processed to the original payment method within 7–14 business days."
+  ]],
+  cookies: ["Cookie Policy", [
+    "STAFFOVA uses browser local storage to keep you signed in and to save your account, application, chat and orders in local mode.",
+    "We do not use advertising cookies. If analytics are added later, this policy will be updated and consent sought where required.",
+    "You can clear site data in your browser at any time; doing so signs you out and deletes locally stored data."
+  ]]
+};
+function legalView(key) {
+  const [title, paras] = LEGAL[key];
+  appEl.innerHTML = `<div class="legal"><h1>${title}</h1><p class="small">Last updated: 22 December 2026</p>${paras.map(p => `<p>${p}</p>`).join("")}</div>`;
+}
+function signupView() {
+  appEl.innerHTML = `<div class="form-card"><h1>Create your account</h1>
+  <form id="signupForm">
+   <div class="field"><label>Full name</label><input id="suName" required></div>
+   <div class="field"><label>Email</label><input type="email" id="suEmail" required></div>
+   <div class="field"><label>Password</label><input type="password" id="suPass" minlength="6" required></div>
+   <label class="checkbox"><input type="checkbox" id="suAccept"> <span>I accept the <a href="#/terms" target="_blank">Terms &amp; Conditions</a> and <a href="#/privacy" target="_blank">Privacy Policy</a>.</span></label>
+   <p class="error" id="suErr"></p><button class="btn" type="submit">Sign up</button>
+   <p class="small">Already have an account? <a href="#/login">Login</a></p>
+  </form></div>`;
+  document.getElementById("signupForm").onsubmit = async e => {
+    e.preventDefault();
+    const err = document.getElementById("suErr");
+    if (!document.getElementById("suAccept").checked) { err.textContent = "Please accept the Terms & Conditions and Privacy Policy to continue."; return; }
+    const email = suEmail.value.trim().toLowerCase();
+    if (users().some(u => u.email === email)) { err.textContent = "An account with this email already exists. Please login."; return; }
+    const user = { name: suName.value.trim(), email, passHash: await sha256(suPass.value), acceptedAt: new Date().toISOString(), application: null, agent: null, chat: [], createdAt: new Date().toISOString() };
+    const all = users(); all.push(user); saveUsers(all);
+    DB.set("session", email);
+    location.hash = "#/application";
+  };
+}
+function loginView() {
+  appEl.innerHTML = `<div class="form-card"><h1>Login</h1>
+  <form id="loginForm">
+   <div class="field"><label>Email</label><input type="email" id="liEmail" required></div>
+   <div class="field"><label>Password</label><input type="password" id="liPass" required></div>
+   <p class="error" id="liErr"></p><button class="btn" type="submit">Login</button>
+   <p class="small">New here? <a href="#/signup">Create an account</a></p>
+  </form></div>`;
+  document.getElementById("loginForm").onsubmit = async e => {
+    e.preventDefault();
+    const email = liEmail.value.trim().toLowerCase();
+    const u = users().find(x => x.email === email);
+    if (!u || u.passHash !== await sha256(liPass.value)) { document.getElementById("liErr").textContent = "Invalid email or password."; return; }
+    DB.set("session", email);
+    location.hash = u.application ? "#/dashboard" : "#/application";
+  };
+}
+function applicationView() {
+  const u = currentUser(); if (!u) { location.hash = "#/login"; return; }
+  appEl.innerHTML = `<div class="form-card"><h1>Application form</h1>
+  <p class="lead">One form. Your agent is built from this — answer in plain words.</p>
+  <form id="appForm">
+   ${[["business", "Your business / brand name"], ["industry", "Industry"], ["goal", "Main goal (e.g. more memberships, more orders)"], ["audience", "Who is your customer?"], ["tasks", "Tasks you want handled"], ["budget", "Monthly budget range"], ["timeline", "Timeline / urgency"], ["tone", "Tone you like (friendly, premium, bold...)"], ["links", "Website / social links (optional)"]].map(f => `<div class="field"><label>${f[1]}</label><input id="ap_${f[0]}" ${f[0] === "links" ? "" : "required"}></div>`).join("")}
+   <div class="field"><label>Anything else your agent must know?</label><textarea id="ap_notes" rows="3"></textarea></div>
+   <button class="btn" type="submit">Create my agent</button>
+  </form></div>`;
+  document.getElementById("appForm").onsubmit = e => {
+    e.preventDefault();
+    const app = {};
+    ["business", "industry", "goal", "audience", "tasks", "budget", "timeline", "tone", "links", "notes"].forEach(k => app[k] = document.getElementById("ap_" + k).value.trim());
+    const role = /content|reel|social|video/i.test(app.tasks) ? "Content Agent" : /support|reply|customer/i.test(app.tasks) ? "Support Agent" : /sale|lead/i.test(app.tasks) ? "Sales Agent" : "Operations Agent";
+    const agent = { name: app.business.split(" ")[0] + " " + role, role, createdAt: new Date().toISOString() };
+    updateUser(u.email, { application: app, agent, chat: [{ from: "agent", text: "Hello " + u.name.split(" ")[0] + ", I am your " + role + " for " + app.business + ". I have read your application. Your goal: " + app.goal + ". Tell me what you need first — in plain words, I will handle the rest and suggest better options where I see them." }] });
+    location.hash = "#/chat";
+  };
+}
+function dashboardView() {
+  const u = currentUser(); if (!u) { location.hash = "#/login"; return; }
+  if (!u.application) { location.hash = "#/application"; return; }
+  const orders = DB.get("orders", []).filter(o => o.email === u.email);
+  appEl.innerHTML = `<h1>Welcome, ${esc(u.name.split(" ")[0])}</h1>
+  <div class="grid">
+   <div class="card"><h3>Your agent</h3><p><strong>${esc(u.agent.name)}</strong><br>${esc(u.agent.role)} for ${esc(u.application.business)}</p><a class="btn" href="#/chat">Chat with agent</a></div>
+   <div class="card"><h3>Your goal</h3><p>${esc(u.application.goal)}</p><p class="small">Audience: ${esc(u.application.audience)}</p></div>
+   <div class="card"><h3>Orders</h3><p>${orders.length} order(s)</p><a class="btn secondary" href="#/mywork">View My Work</a></div>
+  </div>`;
+}
+function chatView() {
+  const u = currentUser(); if (!u) { location.hash = "#/login"; return; }
+  if (!u.application) { location.hash = "#/application"; return; }
+  appEl.innerHTML = `<h1>${esc(u.agent.name)}</h1><p class="lead">${esc(u.agent.role)} · on duty</p>
+  <div class="chat-box" id="chatBox"></div>
+  <form class="chat-form" id="chatForm"><input id="chatInput" placeholder="Tell your agent what you need..." autocomplete="off"><button class="btn" type="submit">Send</button></form>
+  <p style="margin-top:16px"><a class="btn green" href="#/checkout">Checkout / demo order</a></p>`;
+  const draw = () => {
+    const box = document.getElementById("chatBox");
+    box.innerHTML = currentUser().chat.map(m => `<div class="msg ${m.from}">${esc(m.text)}</div>`).join("");
+    box.scrollTop = box.scrollHeight;
+  };
+  draw();
+  document.getElementById("chatForm").onsubmit = e => {
+    e.preventDefault();
+    const text = document.getElementById("chatInput").value.trim(); if (!text) return;
+    const me = currentUser();
+    const chat = me.chat.concat([{ from: "user", text }, { from: "agent", text: agentReply(me, text) }]);
+    updateUser(me.email, { chat });
+    document.getElementById("chatInput").value = "";
+    draw();
+  };
+}
+function checkoutView() {
+  const u = currentUser(); if (!u) { location.hash = "#/login"; return; }
+  if (!u.application) { location.hash = "#/application"; return; }
+  appEl.innerHTML = `<div class="form-card"><h1>Checkout</h1>
+  <p><span class="badge demo">DEMO</span> <strong>Demo order — no money charged.</strong> Real payment will be enabled after payment gateway setup.</p>
+  <form id="coForm">
+   <div class="field"><label>Package</label><select id="coPkg">${Object.keys(PACKAGES).map(p => `<option>${p}</option>`).join("")}</select></div>
+   <p id="coSummary" class="lead"></p>
+   <label class="checkbox"><input type="checkbox" id="coAccept"> <span>I accept the <a href="#/terms" target="_blank">Terms</a> and <a href="#/refund" target="_blank">Refund Policy</a>.</span></label>
+   <p class="error" id="coErr"></p>
+   <button class="btn green" type="submit">Start demo order — no payment</button>
+  </form></div>`;
+  const summary = () => { const p = PACKAGES[document.getElementById("coPkg").value]; document.getElementById("coSummary").textContent = inr(p.setup) + " setup + " + inr(p.monthly) + "/month = " + inr(p.setup + p.monthly) + " first payment (demo). Final quote depends on your need."; };
+  document.getElementById("coPkg").onchange = summary; summary();
+  document.getElementById("coForm").onsubmit = e => {
+    e.preventDefault();
+    if (!document.getElementById("coAccept").checked) { document.getElementById("coErr").textContent = "Please accept the Terms and Refund Policy."; return; }
+    const pkg = document.getElementById("coPkg").value, p = PACKAGES[pkg];
+    const orders = DB.get("orders", []);
+    orders.push({ id: "STF-" + Date.now(), email: u.email, package: pkg, setup: p.setup, monthly: p.monthly, total: p.setup + p.monthly, status: "Demo order confirmed (no money charged)", createdAt: new Date().toISOString(), steps: ["Application received", "Agent built: " + u.agent.name, "First deliverable in preparation", "Review & approval by you"], deliverable: "First work plan for: " + u.application.goal });
+    DB.set("orders", orders);
+    location.hash = "#/mywork";
+  };
+}
+function myWorkView() {
+  const u = currentUser(); if (!u) { location.hash = "#/login"; return; }
+  const orders = DB.get("orders", []).filter(o => o.email === u.email);
+  appEl.innerHTML = `<h1>My Work</h1>` + (orders.length ? orders.map(o => `
+   <div class="card" style="margin:16px 0"><h3>${esc(o.package)} package <span class="badge demo">DEMO</span></h3>
+   <p class="small">Order ${esc(o.id)} · ${new Date(o.createdAt).toLocaleString("en-IN")} · ${esc(o.status)}</p>
+   <p>Total (demo): <strong>${inr(o.total)}</strong> (${inr(o.setup)} setup + ${inr(o.monthly)}/month)</p>
+   <div class="progress"><div style="width:50%"></div></div>
+   <ol>${o.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>
+   <p><strong>Deliverable:</strong> ${esc(o.deliverable)}</p></div>`).join("")
+   : `<p>No orders yet. Chat with your agent, then place a demo order.</p><p><a class="btn" href="#/chat">Chat with agent</a></p>`);
+}
+/* Admin — hidden route, no public link anywhere. Default password hash below;
+   change it before real use (see README). */
+const ADMIN_PASS_HASH = "b54560f4c6648fa25d9080059323d87087de18b5ac5f63cf6aa5da1018c0a268";
+function adminView() {
+  if (!DB.get("admin", false)) {
+    appEl.innerHTML = `<div class="form-card"><h1>Owner Admin</h1>
+    <form id="adminForm"><div class="field"><label>Admin password</label><input type="password" id="adPass" required></div>
+    <p class="error" id="adErr"></p><button class="btn" type="submit">Unlock</button></form></div>`;
+    document.getElementById("adminForm").onsubmit = async e => {
+      e.preventDefault();
+      if (await sha256(document.getElementById("adPass").value) === ADMIN_PASS_HASH) { DB.set("admin", true); render(); }
+      else document.getElementById("adErr").textContent = "Wrong password.";
+    };
+    return;
+  }
+  const allUsers = users(), orders = DB.get("orders", []), leads = DB.get("leads", []), subs = DB.get("newsletter", []);
+  const demoRevenue = orders.reduce((s, o) => s + o.total, 0);
+  const mrr = orders.reduce((s, o) => s + o.monthly, 0);
+  appEl.innerHTML = `<h1>Owner Admin</h1>
+  <div class="grid">
+   <div class="card"><h3>${allUsers.length}</h3><p>Customers</p></div>
+   <div class="card"><h3>${orders.length}</h3><p>Orders (demo)</p></div>
+   <div class="card"><h3>${inr(demoRevenue)}</h3><p>Demo revenue</p></div>
+   <div class="card"><h3>${inr(mrr)}/mo</h3><p>Monthly recurring (demo)</p></div>
+   <div class="card"><h3>${leads.length}</h3><p>Contact leads</p></div>
+   <div class="card"><h3>${subs.length}</h3><p>Newsletter subscribers</p></div>
+  </div>
+  <p style="margin:20px 0"><button class="btn small" id="csvUsers">Export customers CSV</button>
+  <button class="btn small secondary" id="csvOrders">Export orders CSV</button>
+  <button class="btn small secondary" id="adminLock">Lock admin</button></p>
+  <h2>Customers</h2><table><tr><th>Name</th><th>Email</th><th>Agent</th><th>Joined</th></tr>
+  ${allUsers.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.agent ? esc(u.agent.name) : "—"}</td><td>${new Date(u.createdAt).toLocaleDateString("en-IN")}</td></tr>`).join("") || '<tr><td colspan="4">No customers yet</td></tr>'}</table>
+  <h2>Orders</h2><table><tr><th>ID</th><th>Email</th><th>Package</th><th>Total</th><th>Status</th></tr>
+  ${orders.map(o => `<tr><td>${esc(o.id)}</td><td>${esc(o.email)}</td><td>${esc(o.package)}</td><td>${inr(o.total)}</td><td>${esc(o.status)}</td></tr>`).join("") || '<tr><td colspan="5">No orders yet</td></tr>'}</table>
+  <h2>Leads</h2>${leads.map(l => `<div class="card" style="margin:10px 0"><strong>${esc(l.name)}</strong> (${esc(l.email)})<p>${esc(l.message)}</p></div>`).join("") || "<p>No leads yet.</p>"}
+  <h2>Newsletter</h2><p>${subs.map(esc).join(", ") || "No subscribers yet."}</p>`;
+  const download = (name, rows) => {
+    const csv = rows.map(r => r.map(v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name; a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  document.getElementById("csvUsers").onclick = () => download("staffova-customers.csv", [["name", "email", "agent", "joined"]].concat(allUsers.map(u => [u.name, u.email, u.agent ? u.agent.name : "", u.createdAt])));
+  document.getElementById("csvOrders").onclick = () => download("staffova-orders.csv", [["id", "email", "package", "total", "status", "created"]].concat(orders.map(o => [o.id, o.email, o.package, o.total, o.status, o.createdAt])));
+  document.getElementById("adminLock").onclick = () => { DB.set("admin", false); location.hash = "#/"; };
+}
+
+/* ---------------- Router ---------------- */
+function render() {
+  authLinks();
+  document.getElementById("mainNav").classList.remove("open");
+  const hash = location.hash.replace(/^#\/?/, "");
+  const [page, param] = hash.split("/");
+  window.scrollTo(0, 0);
+  if (!page) homeView();
+  else if (page === "blog" && param) articleView(param);
+  else if (page === "blog") blogView();
+  else if (page === "tools") toolsView();
+  else if (page === "about") aboutView();
+  else if (page === "contact") contactView();
+  else if (LEGAL[page]) legalView(page);
+  else if (page === "signup") signupView();
+  else if (page === "login") loginView();
+  else if (page === "application") applicationView();
+  else if (page === "dashboard") dashboardView();
+  else if (page === "chat") chatView();
+  else if (page === "checkout") checkoutView();
+  else if (page === "mywork") myWorkView();
+  else if (page === "admin") adminView();
+  else appEl.innerHTML = "<h1>Page not found</h1><p><a href='#/'>Go home</a></p>";
+}
+document.getElementById("navToggle").onclick = () => document.getElementById("mainNav").classList.toggle("open");
+document.getElementById("newsletterForm").onsubmit = e => {
+  e.preventDefault();
+  const email = document.getElementById("newsletterEmail").value.trim().toLowerCase();
+  const subs = DB.get("newsletter", []);
+  if (!subs.includes(email)) { subs.push(email); DB.set("newsletter", subs); }
+  document.getElementById("newsletterMsg").textContent = "Subscribed. Welcome aboard.";
+  e.target.reset();
+};
+window.addEventListener("hashchange", render);
+render();
