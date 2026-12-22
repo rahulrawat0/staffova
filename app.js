@@ -631,7 +631,7 @@ function render() {
   document.getElementById("mainNav").classList.remove("open");
   const hash = location.hash.replace(/^#\/?/, "");
   const [page, param] = hash.split("/");
-  requestAnimationFrame(() => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; });
+  requestAnimationFrame(() => { window.scrollTo({top:0,left:0,behavior:'instant'}); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; });
   if (!page) homeView();
   else if (page === "blog" && param) articleView(param);
   else if (page === "blog") blogView();
@@ -673,7 +673,7 @@ document.querySelectorAll(".site-footer a[href^='#/']").forEach(a => {
     const target = a.getAttribute("href");
     if (location.hash === target) { render(); }
     else { location.hash = target; }
-    setTimeout(() => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; }, 50);
+    setTimeout(() => { window.scrollTo({top:0,left:0,behavior:'instant'}); document.documentElement.scrollTop = 0; }, 50);
   });
 });
 (async () => { if (SB_ON) { try { await sbLoadUser(); } catch (e) { /* stay logged out */ } } render(); })();
