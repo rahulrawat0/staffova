@@ -25,26 +25,66 @@ Important limitation: because data lives in each visitor's browser, the owner Ad
 dashboard only sees data created in that same browser. Real multi-customer operation
 needs the backend below.
 
-## Connecting a real backend
+## Backend: Supabase (real customers)
 
-Edit `config.js`:
+The site has two modes, decided by `config.js`:
+
+- **Supabase mode** — `supabaseUrl` + `supabaseAnonKey` filled in: real accounts
+  (Supabase Auth), applications, agents, chat messages, demo orders, contact
+  leads and newsletter are stored in Supabase tables. Customers see only their
+  own rows (row-level security); the owner Admin sees everything.
+- **Local mode** — keys empty: everything stays in the visitor's browser
+  `localStorage`, exactly as before. Good for demos only.
+
+### Setup (one time)
+
+1. Create a free project at supabase.com.
+2. In the Supabase dashboard open **SQL Editor**, paste the whole of
+   `supabase-schema.sql`, and run it once. This creates the tables
+   (`profiles`, `applications`, `agents`, `messages`, `orders`, `leads`,
+   `newsletter`) with row-level security.
+3. In **Project Settings → API**, copy the **Project URL** and the
+   **anon public** key into `config.js`:
 
 ```js
 window.STAFFOVA_CONFIG = {
   supabaseUrl: "https://YOUR-PROJECT.supabase.co",
-  supabaseAnonKey: "YOUR-ANON-KEY",
+  supabaseAnonKey: "YOUR-ANON-PUBLIC-KEY",
   contactEmail: "you@yourdomain.com"
 };
 ```
 
-Then replace the `DB` localStorage layer in `app.js` with Supabase Auth + tables
-(users, applications, chats, orders, leads) and add a payment gateway
-(e.g. Razorpay) for real checkout. Never put secret/service keys in frontend code —
-only the public anon key with row-level security enabled.
+Never put the `service_role` secret key in frontend code — only the anon
+public key, which is safe with row-level security enabled.
 
-## Admin
+4. Optional: in **Authentication → Providers → Email**, you can turn off
+   "Confirm email" for instant signup. If it stays on, new customers must
+   click the confirmation link in their inbox before logging in (the site
+   tells them this).
+5. Push the updated `config.js` (and `app.js`) to GitHub; Pages redeploys.
 
-Hidden route: `#/admin` (no public link anywhere on the site).
+### Make yourself the owner/admin
+
+1. Open the live site and **sign up with your own email** like a customer.
+2. In Supabase dashboard → **Table Editor → profiles**, find your row and set
+   `is_admin` to `true`.
+3. Log in on the site and open `#/admin` — you will see all customers,
+   applications, orders, leads and newsletter subscribers, with CSV export.
+
+Customers who are not admin cannot open the dashboard, and there is still no
+public link to `#/admin` anywhere on the site.
+
+### Payments
+
+Checkout is still a clearly labelled **demo order — no money charged**, saved
+with status `demo`. Real payments need a gateway (e.g. Razorpay with KYC and
+keys) wired in later; do not charge customers until that is done and the
+Terms have had a lawyer review.
+
+## Admin (local mode only)
+
+Hidden route: `#/admin` (no public link anywhere on the site). In Supabase
+mode the dashboard uses your owner login above instead of this password.
 
 **Default admin password: `staffova-admin` — CHANGE THIS before real use.**
 To change it: compute the SHA-256 hash of your new password and replace
@@ -54,8 +94,8 @@ To change it: compute the SHA-256 hash of your new password and replace
 printf %s "your-new-password" | sha256sum
 ```
 
-Note: a client-side password gate is only a soft lock. Real protection requires the
-backend above with proper owner authentication.
+Note: a client-side password gate is only a soft lock; it only applies to
+local/demo mode.
 
 ## Rules baked in
 

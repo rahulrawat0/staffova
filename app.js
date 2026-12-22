@@ -1,6 +1,7 @@
 "use strict";
 /* STAFFOVA — standalone client-side app.
-   Storage: localStorage. Backend-ready via config.js (Supabase values empty = local mode). */
+   Backend: Supabase (REST/Auth via plain fetch) when config.js has
+   supabaseUrl + supabaseAnonKey; otherwise localStorage mode. */
 const CONFIG = window.STAFFOVA_CONFIG || {};
 const DB = {
   get(k, d) { try { const v = localStorage.getItem("staffova_" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
@@ -20,12 +21,91 @@ async function sha256(text) {
 const users = () => DB.get("users", []);
 const saveUsers = u => DB.set("users", u);
 const session = () => DB.get("session", null);
-const currentUser = () => users().find(u => u.email === session()) || null;
+const currentUser = () => SB_ON ? SB_USER : (users().find(u => u.email === session()) || null);
 function updateUser(email, patch) {
   const all = users(); const i = all.findIndex(u => u.email === email);
   if (i >= 0) { all[i] = Object.assign({}, all[i], patch); saveUsers(all); return all[i]; }
   return null;
 }
+
+/* ---------------- Supabase backend (plain fetch, no SDK) ---------------- */
+const SB_URL = (CONFIG.supabaseUrl || "").replace(/\/$/, "");
+const SB_KEY = CONFIG.supabaseAnonKey || "";
+const SB_ON = Boolean(SB_URL && SB_KEY);
+let SB_USER = null;      // assembled user object, same shape as local mode
+let SB_ORDERS = [];      // current user's orders in display shape
+const sbSession = () => DB.get("sb_session", null);
+function sbHeaders(token, extra) {
+  return Object.assign({ "apikey": SB_KEY, "Content-Type": "application/json",
+    "Authorization": "Bearer " + (token || SB_KEY) }, extra || {});
+}
+async function sbFetch(path, opts) {
+  opts = opts || {};
+  let res;
+  try {
+    res = await fetch(SB_URL + path, { method: opts.method || "GET",
+      headers: sbHeaders(opts.token, opts.headers), body: opts.body ? JSON.stringify(opts.body) : undefined });
+  } catch (e) { throw new Error("Network problem. Check your connection and try again."); }
+  const text = await res.text();
+  let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+  if (!res.ok) {
+    const msg = (data && (data.msg || data.message || data.error_description || data.error)) || ("Request failed (" + res.status + ")");
+    const err = new Error(msg); err.status = res.status; err.data = data; throw err;
+  }
+  return data;
+}
+const sbRest = (table, query, token) => sbFetch("/rest/v1/" + table + (query || ""), { token });
+const sbInsert = (table, row, token) => sbFetch("/rest/v1/" + table, { method: "POST", token, body: row, headers: { "Prefer": "return=representation" } });
+function mapOrder(o) {
+  const d = o.data || {};
+  return { id: d.display_id || o.id, email: SB_USER ? SB_USER.email : "", package: o.package,
+    setup: d.setup || 0, monthly: d.monthly || 0, total: o.amount || 0,
+    status: o.status === "demo" ? "Demo order confirmed (no money charged)" : o.status,
+    createdAt: o.created_at, steps: d.steps || [], deliverable: d.deliverable || "" };
+}
+async function sbRefresh(sess) {
+  const data = await sbFetch("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: sess.refresh_token } });
+  const next = { access_token: data.access_token, refresh_token: data.refresh_token, user: data.user };
+  DB.set("sb_session", next); return next;
+}
+async function sbLoadUser() {
+  let sess = sbSession();
+  if (!sess || !sess.access_token) { SB_USER = null; SB_ORDERS = []; return null; }
+  try { return await sbLoadUserWith(sess); }
+  catch (e) {
+    if (e.status === 401 && sess.refresh_token) {
+      try { sess = await sbRefresh(sess); return await sbLoadUserWith(sess); } catch (e2) { /* fall through */ }
+    }
+    DB.set("sb_session", null); SB_USER = null; SB_ORDERS = []; return null;
+  }
+}
+async function sbLoadUserWith(sess) {
+  const token = sess.access_token, uid = sess.user.id;
+  let profiles = await sbRest("profiles", "?id=eq." + uid + "&select=*", token);
+  if (!profiles.length) {
+    // First login after email confirmation: create profile from pending/metadata.
+    const pending = DB.get("sb_pending_profile", null) || {};
+    const meta = sess.user.user_metadata || {};
+    profiles = await sbInsert("profiles", { id: uid, email: sess.user.email,
+      name: pending.name || meta.name || "", terms_accepted_at: pending.terms_accepted_at || meta.terms_accepted_at || null }, token);
+    DB.set("sb_pending_profile", null);
+  }
+  const profile = profiles[0];
+  const [apps, agents, msgs, orders] = await Promise.all([
+    sbRest("applications", "?user_id=eq." + uid + "&select=*&order=created_at.desc&limit=1", token),
+    sbRest("agents", "?user_id=eq." + uid + "&select=*&order=created_at.desc&limit=1", token),
+    sbRest("messages", "?user_id=eq." + uid + "&select=*&order=created_at.asc", token),
+    sbRest("orders", "?user_id=eq." + uid + "&select=*&order=created_at.desc", token)
+  ]);
+  SB_USER = { id: uid, name: profile.name || "", email: profile.email || sess.user.email,
+    is_admin: Boolean(profile.is_admin), createdAt: profile.created_at,
+    application: apps.length ? apps[0].data : null,
+    agent: agents.length ? { name: agents[0].name, role: agents[0].role, createdAt: agents[0].created_at } : null,
+    chat: msgs.map(m => ({ from: m.sender, text: m.body })) };
+  SB_ORDERS = orders.map(mapOrder);
+  return SB_USER;
+}
+const myOrders = () => SB_ON ? SB_ORDERS : DB.get("orders", []).filter(o => o.email === (currentUser() || {}).email);
 
 /* ---------------- Blog data ---------------- */
 const ARTICLES = [
@@ -88,7 +168,7 @@ function authLinks() {
     ? '<a href="#/dashboard">Dashboard</a> <a href="#/mywork">My Work</a> <a href="#" id="logoutLink">Logout</a>'
     : '<a href="#/login">Login</a> <a class="btn small" href="#/signup">Hire your AI staff</a>';
   const lo = document.getElementById("logoutLink");
-  if (lo) lo.onclick = e => { e.preventDefault(); DB.set("session", null); location.hash = "#/"; render(); };
+  if (lo) lo.onclick = e => { e.preventDefault(); DB.set("session", null); DB.set("sb_session", null); SB_USER = null; SB_ORDERS = []; location.hash = "#/"; render(); };
 }
 function homeView() {
   const steps = [["Sign up", "Create your account in a minute."], ["Application form", "Tell us your business, goal and audience once."], ["Agent created", "Your custom agent is built around your context."], ["Chat your need", "Explain in plain words. It infers the rest."], ["Package quote", "Clear pricing based on your actual need."], ["Work starts", "Track steps and deliverables in My Work."]];
@@ -189,13 +269,16 @@ function contactView() {
    <button class="btn" type="submit">Send message</button><p id="ctOut"></p>
    <p class="small">Prefer email? Write to <a href="mailto:${esc(CONFIG.contactEmail || "")}">${esc(CONFIG.contactEmail || "")}</a>.</p>
   </form></div>`;
-  document.getElementById("contactForm").onsubmit = e => {
+  document.getElementById("contactForm").onsubmit = async e => {
     e.preventDefault();
-    const leads = DB.get("leads", []);
-    leads.push({ name: ctName.value, email: ctEmail.value, message: ctMsg.value, at: new Date().toISOString() });
-    DB.set("leads", leads);
-    document.getElementById("ctOut").innerHTML = '<span class="ok">Message saved. We will reply soon. If urgent, email us directly using the link below.</span>';
-    e.target.reset();
+    const out = document.getElementById("ctOut");
+    const lead = { name: ctName.value, email: ctEmail.value, message: ctMsg.value };
+    try {
+      if (SB_ON) await sbInsert("leads", lead, (sbSession() || {}).access_token);
+      else { const leads = DB.get("leads", []); leads.push(Object.assign({ at: new Date().toISOString() }, lead)); DB.set("leads", leads); }
+      out.innerHTML = '<span class="ok">Message sent. We will reply soon. If urgent, email us directly using the link below.</span>';
+      e.target.reset();
+    } catch (err) { out.innerHTML = '<span class="error">' + esc(err.message) + ' Your message is still in the form — please try again.</span>'; }
   };
 }
 const LEGAL = {
@@ -252,6 +335,22 @@ function signupView() {
     const err = document.getElementById("suErr");
     if (!document.getElementById("suAccept").checked) { err.textContent = "Please accept the Terms & Conditions and Privacy Policy to continue."; return; }
     const email = suEmail.value.trim().toLowerCase();
+    if (SB_ON) {
+      const name = suName.value.trim(), acceptedAt = new Date().toISOString();
+      try {
+        const data = await sbFetch("/auth/v1/signup", { method: "POST",
+          body: { email, password: suPass.value, data: { name, terms_accepted_at: acceptedAt } } });
+        DB.set("sb_pending_profile", { name, terms_accepted_at: acceptedAt });
+        if (data.access_token && data.user) {
+          DB.set("sb_session", { access_token: data.access_token, refresh_token: data.refresh_token, user: data.user });
+          await sbLoadUser();
+          location.hash = "#/application"; render();
+        } else {
+          err.innerHTML = '<span class="ok">Account created. Please check your email and confirm your account, then <a href="#/login">login</a> to continue.</span>';
+        }
+      } catch (e2) { err.textContent = /already|registered|exists/i.test(e2.message) ? "An account with this email already exists. Please login." : e2.message; }
+      return;
+    }
     if (users().some(u => u.email === email)) { err.textContent = "An account with this email already exists. Please login."; return; }
     const user = { name: suName.value.trim(), email, passHash: await sha256(suPass.value), acceptedAt: new Date().toISOString(), application: null, agent: null, chat: [], createdAt: new Date().toISOString() };
     const all = users(); all.push(user); saveUsers(all);
@@ -270,6 +369,20 @@ function loginView() {
   document.getElementById("loginForm").onsubmit = async e => {
     e.preventDefault();
     const email = liEmail.value.trim().toLowerCase();
+    if (SB_ON) {
+      try {
+        const data = await sbFetch("/auth/v1/token?grant_type=password", { method: "POST",
+          body: { email, password: liPass.value } });
+        DB.set("sb_session", { access_token: data.access_token, refresh_token: data.refresh_token, user: data.user });
+        const me = await sbLoadUser();
+        location.hash = me && me.application ? "#/dashboard" : "#/application"; render();
+      } catch (e2) {
+        document.getElementById("liErr").textContent = /confirm/i.test(e2.message)
+          ? "Please confirm your email first — check your inbox for the confirmation link."
+          : "Invalid email or password.";
+      }
+      return;
+    }
     const u = users().find(x => x.email === email);
     if (!u || u.passHash !== await sha256(liPass.value)) { document.getElementById("liErr").textContent = "Invalid email or password."; return; }
     DB.set("session", email);
@@ -285,20 +398,31 @@ function applicationView() {
    <div class="field"><label>Anything else your agent must know?</label><textarea id="ap_notes" rows="3"></textarea></div>
    <button class="btn" type="submit">Create my agent</button>
   </form></div>`;
-  document.getElementById("appForm").onsubmit = e => {
+  document.getElementById("appForm").onsubmit = async e => {
     e.preventDefault();
     const app = {};
     ["business", "industry", "goal", "audience", "tasks", "budget", "timeline", "tone", "links", "notes"].forEach(k => app[k] = document.getElementById("ap_" + k).value.trim());
     const role = /content|reel|social|video/i.test(app.tasks) ? "Content Agent" : /support|reply|customer/i.test(app.tasks) ? "Support Agent" : /sale|lead/i.test(app.tasks) ? "Sales Agent" : "Operations Agent";
     const agent = { name: app.business.split(" ")[0] + " " + role, role, createdAt: new Date().toISOString() };
-    updateUser(u.email, { application: app, agent, chat: [{ from: "agent", text: "Hello " + u.name.split(" ")[0] + ", I am your " + role + " for " + app.business + ". I have read your application. Your goal: " + app.goal + ". Tell me what you need first — in plain words, I will handle the rest and suggest better options where I see them." }] });
+    const welcome = "Hello " + u.name.split(" ")[0] + ", I am your " + role + " for " + app.business + ". I have read your application. Your goal: " + app.goal + ". Tell me what you need first — in plain words, I will handle the rest and suggest better options where I see them.";
+    if (SB_ON) {
+      try {
+        const token = sbSession().access_token;
+        await sbInsert("applications", { user_id: u.id, data: app }, token);
+        await sbInsert("agents", { user_id: u.id, name: agent.name, role: agent.role, data: {} }, token);
+        await sbInsert("messages", { user_id: u.id, sender: "agent", body: welcome }, token);
+        await sbLoadUser();
+      } catch (err) { alert(err.message + " Your answers are still in the form — please try again."); return; }
+    } else {
+      updateUser(u.email, { application: app, agent, chat: [{ from: "agent", text: welcome }] });
+    }
     location.hash = "#/chat";
   };
 }
 function dashboardView() {
   const u = currentUser(); if (!u) { location.hash = "#/login"; return; }
   if (!u.application) { location.hash = "#/application"; return; }
-  const orders = DB.get("orders", []).filter(o => o.email === u.email);
+  const orders = myOrders();
   appEl.innerHTML = `<h1>Welcome, ${esc(u.name.split(" ")[0])}</h1>
   <div class="grid">
    <div class="card"><h3>Your agent</h3><p><strong>${esc(u.agent.name)}</strong><br>${esc(u.agent.role)} for ${esc(u.application.business)}</p><a class="btn" href="#/chat">Chat with agent</a></div>
@@ -319,13 +443,23 @@ function chatView() {
     box.scrollTop = box.scrollHeight;
   };
   draw();
-  document.getElementById("chatForm").onsubmit = e => {
+  document.getElementById("chatForm").onsubmit = async e => {
     e.preventDefault();
-    const text = document.getElementById("chatInput").value.trim(); if (!text) return;
+    const input = document.getElementById("chatInput");
+    const text = input.value.trim(); if (!text) return;
     const me = currentUser();
-    const chat = me.chat.concat([{ from: "user", text }, { from: "agent", text: agentReply(me, text) }]);
-    updateUser(me.email, { chat });
-    document.getElementById("chatInput").value = "";
+    const reply = agentReply(me, text);
+    if (SB_ON) {
+      try {
+        const token = sbSession().access_token;
+        await sbInsert("messages", { user_id: me.id, sender: "user", body: text }, token);
+        await sbInsert("messages", { user_id: me.id, sender: "agent", body: reply }, token);
+        me.chat = me.chat.concat([{ from: "user", text }, { from: "agent", text: reply }]);
+      } catch (err) { alert(err.message + " Your message was not sent — it is still in the box."); return; }
+    } else {
+      updateUser(me.email, { chat: me.chat.concat([{ from: "user", text }, { from: "agent", text: reply }]) });
+    }
+    input.value = "";
     draw();
   };
 }
@@ -343,19 +477,26 @@ function checkoutView() {
   </form></div>`;
   const summary = () => { const p = PACKAGES[document.getElementById("coPkg").value]; document.getElementById("coSummary").textContent = inr(p.setup) + " setup + " + inr(p.monthly) + "/month = " + inr(p.setup + p.monthly) + " first payment (demo). Final quote depends on your need."; };
   document.getElementById("coPkg").onchange = summary; summary();
-  document.getElementById("coForm").onsubmit = e => {
+  document.getElementById("coForm").onsubmit = async e => {
     e.preventDefault();
     if (!document.getElementById("coAccept").checked) { document.getElementById("coErr").textContent = "Please accept the Terms and Refund Policy."; return; }
     const pkg = document.getElementById("coPkg").value, p = PACKAGES[pkg];
-    const orders = DB.get("orders", []);
-    orders.push({ id: "STF-" + Date.now(), email: u.email, package: pkg, setup: p.setup, monthly: p.monthly, total: p.setup + p.monthly, status: "Demo order confirmed (no money charged)", createdAt: new Date().toISOString(), steps: ["Application received", "Agent built: " + u.agent.name, "First deliverable in preparation", "Review & approval by you"], deliverable: "First work plan for: " + u.application.goal });
-    DB.set("orders", orders);
+    const order = { id: "STF-" + Date.now(), email: u.email, package: pkg, setup: p.setup, monthly: p.monthly, total: p.setup + p.monthly, status: "Demo order confirmed (no money charged)", createdAt: new Date().toISOString(), steps: ["Application received", "Agent built: " + u.agent.name, "First deliverable in preparation", "Review & approval by you"], deliverable: "First work plan for: " + u.application.goal };
+    if (SB_ON) {
+      try {
+        const rows = await sbInsert("orders", { user_id: u.id, package: pkg, amount: order.total, status: "demo",
+          data: { display_id: order.id, setup: p.setup, monthly: p.monthly, steps: order.steps, deliverable: order.deliverable } }, sbSession().access_token);
+        SB_ORDERS = [mapOrder(rows[0])].concat(SB_ORDERS);
+      } catch (err) { document.getElementById("coErr").textContent = err.message + " Please try again."; return; }
+    } else {
+      const orders = DB.get("orders", []); orders.push(order); DB.set("orders", orders);
+    }
     location.hash = "#/mywork";
   };
 }
 function myWorkView() {
   const u = currentUser(); if (!u) { location.hash = "#/login"; return; }
-  const orders = DB.get("orders", []).filter(o => o.email === u.email);
+  const orders = myOrders();
   appEl.innerHTML = `<h1>My Work</h1>` + (orders.length ? orders.map(o => `
    <div class="card" style="margin:16px 0"><h3>${esc(o.package)} package <span class="badge demo">DEMO</span></h3>
    <p class="small">Order ${esc(o.id)} · ${new Date(o.createdAt).toLocaleString("en-IN")} · ${esc(o.status)}</p>
@@ -368,7 +509,79 @@ function myWorkView() {
 /* Admin — hidden route, no public link anywhere. Default password hash below;
    change it before real use (see README). */
 const ADMIN_PASS_HASH = "b54560f4c6648fa25d9080059323d87087de18b5ac5f63cf6aa5da1018c0a268";
+async function adminSbView() {
+  const me = currentUser();
+  if (!me) {
+    appEl.innerHTML = `<div class="form-card"><h1>Owner Admin</h1>
+    <p>Login with the owner account to open the dashboard.</p>
+    <form id="adminLoginForm">
+     <div class="field"><label>Email</label><input type="email" id="adEmail" required></div>
+     <div class="field"><label>Password</label><input type="password" id="adPass" required></div>
+     <p class="error" id="adErr"></p><button class="btn" type="submit">Login</button></form></div>`;
+    document.getElementById("adminLoginForm").onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const data = await sbFetch("/auth/v1/token?grant_type=password", { method: "POST",
+          body: { email: adEmail.value.trim().toLowerCase(), password: adPass.value } });
+        DB.set("sb_session", { access_token: data.access_token, refresh_token: data.refresh_token, user: data.user });
+        await sbLoadUser(); render();
+      } catch (err) { document.getElementById("adErr").textContent = "Invalid email or password."; }
+    };
+    return;
+  }
+  if (!me.is_admin) {
+    appEl.innerHTML = `<div class="form-card"><h1>Owner Admin</h1>
+    <p>This account (${esc(me.email)}) is not the owner account, so the dashboard cannot be opened.</p>
+    <p class="small">Owner: sign up on this site with your email, then in Supabase Table Editor set <code>is_admin = true</code> on your row in the <code>profiles</code> table.</p></div>`;
+    return;
+  }
+  appEl.innerHTML = "<h1>Owner Admin</h1><p>Loading...</p>";
+  try {
+    const token = sbSession().access_token;
+    const [profiles, apps, agents, orders, leads, subs] = await Promise.all([
+      sbRest("profiles", "?select=*&order=created_at.desc", token),
+      sbRest("applications", "?select=*&order=created_at.desc", token),
+      sbRest("agents", "?select=*&order=created_at.desc", token),
+      sbRest("orders", "?select=*&order=created_at.desc", token),
+      sbRest("leads", "?select=*&order=created_at.desc", token),
+      sbRest("newsletter", "?select=*&order=created_at.desc", token)
+    ]);
+    const agentByUser = {}; agents.forEach(a => { if (!agentByUser[a.user_id]) agentByUser[a.user_id] = a; });
+    const emailByUser = {}; profiles.forEach(pr => emailByUser[pr.id] = pr.email);
+    const demoRevenue = orders.reduce((sum, o) => sum + (o.amount || 0), 0);
+    const mrr = orders.reduce((sum, o) => sum + ((o.data || {}).monthly || 0), 0);
+    appEl.innerHTML = `<h1>Owner Admin</h1>
+    <div class="grid">
+     <div class="card"><h3>${profiles.length}</h3><p>Customers</p></div>
+     <div class="card"><h3>${apps.length}</h3><p>Applications</p></div>
+     <div class="card"><h3>${orders.length}</h3><p>Orders (demo)</p></div>
+     <div class="card"><h3>${inr(demoRevenue)}</h3><p>Demo revenue</p></div>
+     <div class="card"><h3>${inr(mrr)}/mo</h3><p>Monthly recurring (demo)</p></div>
+     <div class="card"><h3>${leads.length}</h3><p>Contact leads</p></div>
+     <div class="card"><h3>${subs.length}</h3><p>Newsletter subscribers</p></div>
+    </div>
+    <p style="margin:20px 0"><button class="btn small" id="csvUsers">Export customers CSV</button>
+    <button class="btn small secondary" id="csvOrders">Export orders CSV</button></p>
+    <h2>Customers</h2><table><tr><th>Name</th><th>Email</th><th>Agent</th><th>Joined</th></tr>
+    ${profiles.map(pr => `<tr><td>${esc(pr.name || "")}</td><td>${esc(pr.email || "")}</td><td>${agentByUser[pr.id] ? esc(agentByUser[pr.id].name) : "—"}</td><td>${pr.created_at ? new Date(pr.created_at).toLocaleDateString("en-IN") : ""}</td></tr>`).join("") || '<tr><td colspan="4">No customers yet</td></tr>'}</table>
+    <h2>Orders</h2><table><tr><th>ID</th><th>Email</th><th>Package</th><th>Total</th><th>Status</th></tr>
+    ${orders.map(o => `<tr><td>${esc((o.data || {}).display_id || o.id)}</td><td>${esc(emailByUser[o.user_id] || "")}</td><td>${esc(o.package || "")}</td><td>${inr(o.amount || 0)}</td><td>${esc(o.status || "")}</td></tr>`).join("") || '<tr><td colspan="5">No orders yet</td></tr>'}</table>
+    <h2>Leads</h2>${leads.map(l => `<div class="card" style="margin:10px 0"><strong>${esc(l.name || "")}</strong> (${esc(l.email || "")})<p>${esc(l.message || "")}</p></div>`).join("") || "<p>No leads yet.</p>"}
+    <h2>Newsletter</h2><p>${subs.map(x => esc(x.email)).join(", ") || "No subscribers yet."}</p>`;
+    const download = (name, rows) => {
+      const csv = rows.map(r => r.map(v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name; a.click();
+      URL.revokeObjectURL(a.href);
+    };
+    document.getElementById("csvUsers").onclick = () => download("staffova-customers.csv", [["name", "email", "agent", "joined"]].concat(profiles.map(pr => [pr.name || "", pr.email || "", agentByUser[pr.id] ? agentByUser[pr.id].name : "", pr.created_at || ""])));
+    document.getElementById("csvOrders").onclick = () => download("staffova-orders.csv", [["id", "email", "package", "total", "status", "created"]].concat(orders.map(o => [(o.data || {}).display_id || o.id, emailByUser[o.user_id] || "", o.package || "", o.amount || 0, o.status || "", o.created_at || ""])));
+  } catch (err) {
+    appEl.innerHTML = `<h1>Owner Admin</h1><p class="error">${esc(err.message)}</p><p><a href="#/admin">Try again</a></p>`;
+  }
+}
 function adminView() {
+  if (SB_ON) { adminSbView(); return; }
   if (!DB.get("admin", false)) {
     appEl.innerHTML = `<div class="form-card"><h1>Owner Admin</h1>
     <form id="adminForm"><div class="field"><label>Admin password</label><input type="password" id="adPass" required></div>
@@ -437,13 +650,21 @@ function render() {
   else appEl.innerHTML = "<h1>Page not found</h1><p><a href='#/'>Go home</a></p>";
 }
 document.getElementById("navToggle").onclick = () => document.getElementById("mainNav").classList.toggle("open");
-document.getElementById("newsletterForm").onsubmit = e => {
+document.getElementById("newsletterForm").onsubmit = async e => {
   e.preventDefault();
   const email = document.getElementById("newsletterEmail").value.trim().toLowerCase();
-  const subs = DB.get("newsletter", []);
-  if (!subs.includes(email)) { subs.push(email); DB.set("newsletter", subs); }
-  document.getElementById("newsletterMsg").textContent = "Subscribed. Welcome aboard.";
-  e.target.reset();
+  const msg = document.getElementById("newsletterMsg");
+  try {
+    if (SB_ON) {
+      try { await sbInsert("newsletter", { email }, (sbSession() || {}).access_token); }
+      catch (err) { if (err.status !== 409) throw err; /* already subscribed */ }
+    } else {
+      const subs = DB.get("newsletter", []);
+      if (!subs.includes(email)) { subs.push(email); DB.set("newsletter", subs); }
+    }
+    msg.textContent = "Subscribed. Welcome aboard.";
+    e.target.reset();
+  } catch (err) { msg.textContent = err.message + " Please try again."; }
 };
 window.addEventListener("hashchange", render);
-render();
+(async () => { if (SB_ON) { try { await sbLoadUser(); } catch (e) { /* stay logged out */ } } render(); })();
