@@ -267,7 +267,7 @@ function contactView() {
    <div class="field"><label>Email</label><input type="email" id="ctEmail" required></div>
    <div class="field"><label>Message</label><textarea id="ctMsg" rows="5" required></textarea></div>
    <button class="btn" type="submit">Send message</button><p id="ctOut"></p>
-   <p class="small">Prefer email? Write to <a href="mailto:${esc(CONFIG.contactEmail || "")}">${esc(CONFIG.contactEmail || "")}</a>.</p>
+   ${CONFIG.contactEmail ? `<p class="small">Prefer email? Write to <a href="mailto:${esc(CONFIG.contactEmail)}">${esc(CONFIG.contactEmail)}</a>.</p>` : ""}
   </form></div>`;
   document.getElementById("contactForm").onsubmit = async e => {
     e.preventDefault();
@@ -506,9 +506,8 @@ function myWorkView() {
    <p><strong>Deliverable:</strong> ${esc(o.deliverable)}</p></div>`).join("")
    : `<p>No orders yet. Chat with your agent, then place a demo order.</p><p><a class="btn" href="#/chat">Chat with agent</a></p>`);
 }
-/* Admin — hidden route, no public link anywhere. Default password hash below;
-   change it before real use (see README). */
-const ADMIN_PASS_HASH = "b54560f4c6648fa25d9080059323d87087de18b5ac5f63cf6aa5da1018c0a268";
+/* Admin — hidden route, no public link anywhere. Owner access is via the
+   Supabase account flagged is_admin; there is no shared admin password. */
 async function adminSbView() {
   const me = currentUser();
   if (!me) {
@@ -582,47 +581,8 @@ async function adminSbView() {
 }
 function adminView() {
   if (SB_ON) { adminSbView(); return; }
-  if (!DB.get("admin", false)) {
-    appEl.innerHTML = `<div class="form-card"><h1>Owner Admin</h1>
-    <form id="adminForm"><div class="field"><label>Admin password</label><input type="password" id="adPass" required></div>
-    <p class="error" id="adErr"></p><button class="btn" type="submit">Unlock</button></form></div>`;
-    document.getElementById("adminForm").onsubmit = async e => {
-      e.preventDefault();
-      if (await sha256(document.getElementById("adPass").value) === ADMIN_PASS_HASH) { DB.set("admin", true); render(); }
-      else document.getElementById("adErr").textContent = "Wrong password.";
-    };
-    return;
-  }
-  const allUsers = users(), orders = DB.get("orders", []), leads = DB.get("leads", []), subs = DB.get("newsletter", []);
-  const demoRevenue = orders.reduce((s, o) => s + o.total, 0);
-  const mrr = orders.reduce((s, o) => s + o.monthly, 0);
-  appEl.innerHTML = `<h1>Owner Admin</h1>
-  <div class="grid">
-   <div class="card"><h3>${allUsers.length}</h3><p>Customers</p></div>
-   <div class="card"><h3>${orders.length}</h3><p>Orders (demo)</p></div>
-   <div class="card"><h3>${inr(demoRevenue)}</h3><p>Demo revenue</p></div>
-   <div class="card"><h3>${inr(mrr)}/mo</h3><p>Monthly recurring (demo)</p></div>
-   <div class="card"><h3>${leads.length}</h3><p>Contact leads</p></div>
-   <div class="card"><h3>${subs.length}</h3><p>Newsletter subscribers</p></div>
-  </div>
-  <p style="margin:20px 0"><button class="btn small" id="csvUsers">Export customers CSV</button>
-  <button class="btn small secondary" id="csvOrders">Export orders CSV</button>
-  <button class="btn small secondary" id="adminLock">Lock admin</button></p>
-  <h2>Customers</h2><table><tr><th>Name</th><th>Email</th><th>Agent</th><th>Joined</th></tr>
-  ${allUsers.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.agent ? esc(u.agent.name) : "—"}</td><td>${new Date(u.createdAt).toLocaleDateString("en-IN")}</td></tr>`).join("") || '<tr><td colspan="4">No customers yet</td></tr>'}</table>
-  <h2>Orders</h2><table><tr><th>ID</th><th>Email</th><th>Package</th><th>Total</th><th>Status</th></tr>
-  ${orders.map(o => `<tr><td>${esc(o.id)}</td><td>${esc(o.email)}</td><td>${esc(o.package)}</td><td>${inr(o.total)}</td><td>${esc(o.status)}</td></tr>`).join("") || '<tr><td colspan="5">No orders yet</td></tr>'}</table>
-  <h2>Leads</h2>${leads.map(l => `<div class="card" style="margin:10px 0"><strong>${esc(l.name)}</strong> (${esc(l.email)})<p>${esc(l.message)}</p></div>`).join("") || "<p>No leads yet.</p>"}
-  <h2>Newsletter</h2><p>${subs.map(esc).join(", ") || "No subscribers yet."}</p>`;
-  const download = (name, rows) => {
-    const csv = rows.map(r => r.map(v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",")).join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name; a.click();
-    URL.revokeObjectURL(a.href);
-  };
-  document.getElementById("csvUsers").onclick = () => download("staffova-customers.csv", [["name", "email", "agent", "joined"]].concat(allUsers.map(u => [u.name, u.email, u.agent ? u.agent.name : "", u.createdAt])));
-  document.getElementById("csvOrders").onclick = () => download("staffova-orders.csv", [["id", "email", "package", "total", "status", "created"]].concat(orders.map(o => [o.id, o.email, o.package, o.total, o.status, o.createdAt])));
-  document.getElementById("adminLock").onclick = () => { DB.set("admin", false); location.hash = "#/"; };
+  appEl.innerHTML = `<div class="form-card"><h1>Owner Admin</h1>
+  <p>Admin needs the live backend. Please try again shortly.</p></div>`;
 }
 
 /* ---------------- Router ---------------- */
