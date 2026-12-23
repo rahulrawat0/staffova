@@ -17,12 +17,12 @@
 <meta name="twitter:description" content="Hire your AI staff. Custom agents for content, support, sales and operations.">
 <meta name="theme-color" content="#0b1020">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236c5cff'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='36' font-weight='bold' fill='white' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <header class="site-header">
   <a class="logo" href="#/">STAFF<span>OVA</span></a>
-  <button class="nav-toggle" id="navToggle" aria-label="Open menu">☰</button>
+  <button type="button" class="nav-toggle" id="navToggle" aria-label="Open menu" aria-expanded="false" aria-controls="mainNav">☰</button>
   <nav class="main-nav" id="mainNav">
     <a href="#/">Home</a>
     <a href="#/blog">Blog</a>
@@ -52,7 +52,7 @@
       <h4>Stay updated</h4>
       <p>One practical email a month. No spam.</p>
       <form id="newsletterForm" class="inline-form">
-        <input type="email" id="newsletterEmail" placeholder="Your email" required>
+        <input type="email" id="newsletterEmail" placeholder="Your email" aria-label="Email address for monthly updates" autocomplete="email" required>
         <button type="submit">Join</button>
       </form>
       <p class="small" id="newsletterMsg"></p>
@@ -61,6 +61,6 @@
   <p class="copyright">© 2026 STAFFOVA. All rights reserved.</p>
 </footer>
 <script src="config.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

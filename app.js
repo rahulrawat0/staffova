@@ -609,7 +609,7 @@ function render() {
   else if (page === "admin") adminView();
   else appEl.innerHTML = "<h1>Page not found</h1><p><a href='#/'>Go home</a></p>";
 }
-document.getElementById("navToggle").onclick = () => document.getElementById("mainNav").classList.toggle("open");
+document.getElementById("navToggle").onclick = () => { const nav = document.getElementById("mainNav"); const open = nav.classList.toggle("open"); const t = document.getElementById("navToggle"); t.setAttribute("aria-expanded", open ? "true" : "false"); t.setAttribute("aria-label", open ? "Close menu" : "Open menu"); };
 document.getElementById("newsletterForm").onsubmit = async e => {
   e.preventDefault();
   const email = document.getElementById("newsletterEmail").value.trim().toLowerCase();
