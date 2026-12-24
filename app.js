@@ -264,7 +264,7 @@ function contactView() {
   appEl.innerHTML = `<div class="form-card"><h1>Contact us</h1>
   <form id="contactForm">
    <div class="field"><label>Name</label><input id="ctName" required></div>
-   <div class="field"><label>Email</label><input type="email" id="ctEmail" required></div>
+   <div class="field"><label for="ctEmail">Email</label><input type="email" id="ctEmail" autocomplete="email" required></div>
    <div class="field"><label>Message</label><textarea id="ctMsg" rows="5" required></textarea></div>
    <button class="btn" type="submit">Send message</button><p id="ctOut"></p>
    ${CONFIG.contactEmail ? `<p class="small">Prefer email? Write to <a href="mailto:${esc(CONFIG.contactEmail)}">${esc(CONFIG.contactEmail)}</a>.</p>` : ""}
@@ -324,9 +324,9 @@ function signupView() {
   appEl.innerHTML = `<div class="form-card"><h1>Create your account</h1>
   <form id="signupForm">
    <div class="field"><label>Full name</label><input id="suName" required></div>
-   <div class="field"><label>Email</label><input type="email" id="suEmail" required></div>
-   <div class="field"><label>Password</label><input type="password" id="suPass" minlength="6" required></div>
-   <label class="checkbox"><input type="checkbox" id="suAccept"> <span>I accept the <a href="#/terms" target="_blank">Terms &amp; Conditions</a> and <a href="#/privacy" target="_blank">Privacy Policy</a>.</span></label>
+   <div class="field"><label for="suEmail">Email</label><input type="email" id="suEmail" autocomplete="email" required></div>
+   <div class="field"><label for="suPass">Password</label><input type="password" id="suPass" autocomplete="new-password" minlength="6" required></div>
+   <label class="checkbox"><input type="checkbox" id="suAccept"> <span>I accept the <a href="#/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a> and <a href="#/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
    <p class="error" id="suErr"></p><button class="btn" type="submit">Sign up</button>
    <p class="small">Already have an account? <a href="#/login">Login</a></p>
   </form></div>`;
@@ -361,8 +361,8 @@ function signupView() {
 function loginView() {
   appEl.innerHTML = `<div class="form-card"><h1>Login</h1>
   <form id="loginForm">
-   <div class="field"><label>Email</label><input type="email" id="liEmail" required></div>
-   <div class="field"><label>Password</label><input type="password" id="liPass" required></div>
+   <div class="field"><label for="liEmail">Email</label><input type="email" id="liEmail" autocomplete="email" required></div>
+   <div class="field"><label for="liPass">Password</label><input type="password" id="liPass" autocomplete="current-password" required></div>
    <p class="error" id="liErr"></p><button class="btn" type="submit">Login</button>
    <p class="small">New here? <a href="#/signup">Create an account</a></p>
   </form></div>`;
@@ -471,7 +471,7 @@ function checkoutView() {
   <form id="coForm">
    <div class="field"><label>Package</label><select id="coPkg">${Object.keys(PACKAGES).map(p => `<option>${p}</option>`).join("")}</select></div>
    <p id="coSummary" class="lead"></p>
-   <label class="checkbox"><input type="checkbox" id="coAccept"> <span>I accept the <a href="#/terms" target="_blank">Terms</a> and <a href="#/refund" target="_blank">Refund Policy</a>.</span></label>
+   <label class="checkbox"><input type="checkbox" id="coAccept"> <span>I accept the <a href="#/terms" target="_blank" rel="noopener">Terms</a> and <a href="#/refund" target="_blank" rel="noopener">Refund Policy</a>.</span></label>
    <p class="error" id="coErr"></p>
    <button class="btn green" type="submit">Start demo order — no payment</button>
   </form></div>`;
@@ -514,8 +514,8 @@ async function adminSbView() {
     appEl.innerHTML = `<div class="form-card"><h1>Owner Admin</h1>
     <p>Login with the owner account to open the dashboard.</p>
     <form id="adminLoginForm">
-     <div class="field"><label>Email</label><input type="email" id="adEmail" required></div>
-     <div class="field"><label>Password</label><input type="password" id="adPass" required></div>
+     <div class="field"><label for="adEmail">Email</label><input type="email" id="adEmail" autocomplete="email" required></div>
+     <div class="field"><label for="adPass">Password</label><input type="password" id="adPass" autocomplete="current-password" required></div>
      <p class="error" id="adErr"></p><button class="btn" type="submit">Login</button></form></div>`;
     document.getElementById("adminLoginForm").onsubmit = async e => {
       e.preventDefault();
