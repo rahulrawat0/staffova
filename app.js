@@ -204,7 +204,7 @@ function homeView() {
 }
 function blogView() {
   appEl.innerHTML = `<h1>Blog</h1><p class="lead">Practical guides on AI agents for real businesses.</p>
-  <div class="filters"><input id="blogSearch" placeholder="Search articles..."><select id="blogCat"><option value="">All categories</option>${[...new Set(ARTICLES.map(a => a.cat))].map(c => `<option>${c}</option>`).join("")}</select></div>
+  <div class="filters"><input id="blogSearch" type="search" placeholder="Search articles..." aria-label="Search articles"><select id="blogCat" aria-label="Filter articles by category"><option value="">All categories</option>${[...new Set(ARTICLES.map(a => a.cat))].map(c => `<option>${c}</option>`).join("")}</select></div>
   <div class="grid" id="blogGrid"></div>`;
   const draw = () => {
     const q = document.getElementById("blogSearch").value.toLowerCase();
@@ -225,17 +225,17 @@ function toolsView() {
   appEl.innerHTML = `<h1>Free Tools</h1><p class="lead">Three quick calculators. No signup needed.</p>
   <div class="grid">
    <div class="card"><h3>Savings Calculator</h3>
-    <div class="field"><label>Hours/week spent on repetitive work</label><input type="number" id="svHours" value="10" min="0"></div>
-    <div class="field"><label>Your time value (₹/hour)</label><input type="number" id="svRate" value="500" min="0"></div>
-    <button class="btn" id="svBtn">Calculate</button><p id="svOut" class="ok"></p></div>
+    <div class="field"><label for="svHours">Hours/week spent on repetitive work</label><input type="number" inputmode="decimal" id="svHours" value="10" min="0"></div>
+    <div class="field"><label for="svRate">Your time value (₹/hour)</label><input type="number" inputmode="decimal" id="svRate" value="500" min="0"></div>
+    <button class="btn" id="svBtn">Calculate</button><p id="svOut" class="ok" role="status" aria-live="polite"></p></div>
    <div class="card"><h3>Agent Finder Quiz</h3>
-    <div class="field"><label>What eats most of your time?</label><select id="afNeed"><option value="Content Agent">Content & social media</option><option value="Support Agent">Customer replies</option><option value="Sales Agent">Leads & follow-ups</option><option value="Operations Agent">Reports & admin</option></select></div>
-    <div class="field"><label>How often?</label><select id="afFreq"><option>Daily</option><option>Weekly</option><option>Monthly</option></select></div>
-    <button class="btn" id="afBtn">Find my agent</button><p id="afOut" class="ok"></p></div>
+    <div class="field"><label for="afNeed">What eats most of your time?</label><select id="afNeed"><option value="Content Agent">Content & social media</option><option value="Support Agent">Customer replies</option><option value="Sales Agent">Leads & follow-ups</option><option value="Operations Agent">Reports & admin</option></select></div>
+    <div class="field"><label for="afFreq">How often?</label><select id="afFreq"><option>Daily</option><option>Weekly</option><option>Monthly</option></select></div>
+    <button class="btn" id="afBtn">Find my agent</button><p id="afOut" class="ok" role="status" aria-live="polite"></p></div>
    <div class="card"><h3>Package Estimator</h3>
-    <div class="field"><label>Number of jobs for your agent</label><input type="number" id="peJobs" value="2" min="1" max="10"></div>
-    <div class="field"><label>Turnaround</label><select id="peSpeed"><option value="0">Standard</option><option value="1">Fast</option><option value="2">Priority</option></select></div>
-    <button class="btn" id="peBtn">Estimate</button><p id="peOut" class="ok"></p></div>
+    <div class="field"><label for="peJobs">Number of jobs for your agent</label><input type="number" inputmode="numeric" id="peJobs" value="2" min="1" max="10"></div>
+    <div class="field"><label for="peSpeed">Turnaround</label><select id="peSpeed"><option value="0">Standard</option><option value="1">Fast</option><option value="2">Priority</option></select></div>
+    <button class="btn" id="peBtn">Estimate</button><p id="peOut" class="ok" role="status" aria-live="polite"></p></div>
   </div>`;
   document.getElementById("svBtn").onclick = () => {
     const h = +document.getElementById("svHours").value || 0, r = +document.getElementById("svRate").value || 0;
@@ -263,10 +263,10 @@ function aboutView() {
 function contactView() {
   appEl.innerHTML = `<div class="form-card"><h1>Contact us</h1>
   <form id="contactForm">
-   <div class="field"><label>Name</label><input id="ctName" required></div>
+   <div class="field"><label for="ctName">Name</label><input id="ctName" autocomplete="name" required></div>
    <div class="field"><label for="ctEmail">Email</label><input type="email" id="ctEmail" autocomplete="email" required></div>
-   <div class="field"><label>Message</label><textarea id="ctMsg" rows="5" required></textarea></div>
-   <button class="btn" type="submit">Send message</button><p id="ctOut"></p>
+   <div class="field"><label for="ctMsg">Message</label><textarea id="ctMsg" rows="5" required></textarea></div>
+   <button class="btn" type="submit">Send message</button><p id="ctOut" role="status" aria-live="polite"></p>
    ${CONFIG.contactEmail ? `<p class="small">Prefer email? Write to <a href="mailto:${esc(CONFIG.contactEmail)}">${esc(CONFIG.contactEmail)}</a>.</p>` : ""}
   </form></div>`;
   document.getElementById("contactForm").onsubmit = async e => {
@@ -323,11 +323,11 @@ function legalView(key) {
 function signupView() {
   appEl.innerHTML = `<div class="form-card"><h1>Create your account</h1>
   <form id="signupForm">
-   <div class="field"><label>Full name</label><input id="suName" required></div>
+   <div class="field"><label for="suName">Full name</label><input id="suName" autocomplete="name" required></div>
    <div class="field"><label for="suEmail">Email</label><input type="email" id="suEmail" autocomplete="email" required></div>
    <div class="field"><label for="suPass">Password</label><input type="password" id="suPass" autocomplete="new-password" minlength="6" required></div>
    <label class="checkbox"><input type="checkbox" id="suAccept"> <span>I accept the <a href="#/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a> and <a href="#/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
-   <p class="error" id="suErr"></p><button class="btn" type="submit">Sign up</button>
+   <p class="error" id="suErr" role="alert" aria-live="assertive"></p><button class="btn" type="submit">Sign up</button>
    <p class="small">Already have an account? <a href="#/login">Login</a></p>
   </form></div>`;
   document.getElementById("signupForm").onsubmit = async e => {
@@ -363,7 +363,7 @@ function loginView() {
   <form id="loginForm">
    <div class="field"><label for="liEmail">Email</label><input type="email" id="liEmail" autocomplete="email" required></div>
    <div class="field"><label for="liPass">Password</label><input type="password" id="liPass" autocomplete="current-password" required></div>
-   <p class="error" id="liErr"></p><button class="btn" type="submit">Login</button>
+   <p class="error" id="liErr" role="alert" aria-live="assertive"></p><button class="btn" type="submit">Login</button>
    <p class="small">New here? <a href="#/signup">Create an account</a></p>
   </form></div>`;
   document.getElementById("loginForm").onsubmit = async e => {
@@ -394,8 +394,8 @@ function applicationView() {
   appEl.innerHTML = `<div class="form-card"><h1>Application form</h1>
   <p class="lead">One form. Your agent is built from this — answer in plain words.</p>
   <form id="appForm">
-   ${[["business", "Your business / brand name"], ["industry", "Industry"], ["goal", "Main goal (e.g. more memberships, more orders)"], ["audience", "Who is your customer?"], ["tasks", "Tasks you want handled"], ["budget", "Monthly budget range"], ["timeline", "Timeline / urgency"], ["tone", "Tone you like (friendly, premium, bold...)"], ["links", "Website / social links (optional)"]].map(f => `<div class="field"><label>${f[1]}</label><input id="ap_${f[0]}" ${f[0] === "links" ? "" : "required"}></div>`).join("")}
-   <div class="field"><label>Anything else your agent must know?</label><textarea id="ap_notes" rows="3"></textarea></div>
+   ${[["business", "Your business / brand name"], ["industry", "Industry"], ["goal", "Main goal (e.g. more memberships, more orders)"], ["audience", "Who is your customer?"], ["tasks", "Tasks you want handled"], ["budget", "Monthly budget range"], ["timeline", "Timeline / urgency"], ["tone", "Tone you like (friendly, premium, bold...)"], ["links", "Website / social links (optional)"]].map(f => `<div class="field"><label for="ap_${f[0]}">${f[1]}</label><input id="ap_${f[0]}" ${f[0] === "business" ? 'autocomplete="organization"' : f[0] === "links" ? 'inputmode="url" autocomplete="url"' : ""} ${f[0] === "links" ? "" : "required"}></div>`).join("")}
+   <div class="field"><label for="ap_notes">Anything else your agent must know?</label><textarea id="ap_notes" rows="3"></textarea></div>
    <button class="btn" type="submit">Create my agent</button>
   </form></div>`;
   document.getElementById("appForm").onsubmit = async e => {
@@ -434,8 +434,8 @@ function chatView() {
   const u = currentUser(); if (!u) { location.hash = "#/login"; return; }
   if (!u.application) { location.hash = "#/application"; return; }
   appEl.innerHTML = `<h1>${esc(u.agent.name)}</h1><p class="lead">${esc(u.agent.role)} · on duty</p>
-  <div class="chat-box" id="chatBox"></div>
-  <form class="chat-form" id="chatForm"><input id="chatInput" placeholder="Tell your agent what you need..." autocomplete="off"><button class="btn" type="submit">Send</button></form>
+  <div class="chat-box" id="chatBox" role="log" aria-label="Chat with your agent" aria-live="polite"></div>
+  <form class="chat-form" id="chatForm"><label class="sr-only" for="chatInput">Tell your agent what you need</label><input id="chatInput" placeholder="Tell your agent what you need..." autocomplete="off"><button class="btn" type="submit">Send</button></form>
   <p style="margin-top:16px"><a class="btn green" href="#/checkout">Checkout / demo order</a></p>`;
   const draw = () => {
     const box = document.getElementById("chatBox");
@@ -469,10 +469,10 @@ function checkoutView() {
   appEl.innerHTML = `<div class="form-card"><h1>Checkout</h1>
   <p><span class="badge demo">DEMO</span> <strong>Demo order — no money charged.</strong> Real payment will be enabled after payment gateway setup.</p>
   <form id="coForm">
-   <div class="field"><label>Package</label><select id="coPkg">${Object.keys(PACKAGES).map(p => `<option>${p}</option>`).join("")}</select></div>
+   <div class="field"><label for="coPkg">Package</label><select id="coPkg">${Object.keys(PACKAGES).map(p => `<option>${p}</option>`).join("")}</select></div>
    <p id="coSummary" class="lead"></p>
    <label class="checkbox"><input type="checkbox" id="coAccept"> <span>I accept the <a href="#/terms" target="_blank" rel="noopener">Terms</a> and <a href="#/refund" target="_blank" rel="noopener">Refund Policy</a>.</span></label>
-   <p class="error" id="coErr"></p>
+   <p class="error" id="coErr" role="alert" aria-live="assertive"></p>
    <button class="btn green" type="submit">Start demo order — no payment</button>
   </form></div>`;
   const summary = () => { const p = PACKAGES[document.getElementById("coPkg").value]; document.getElementById("coSummary").textContent = inr(p.setup) + " setup + " + inr(p.monthly) + "/month = " + inr(p.setup + p.monthly) + " first payment (demo). Final quote depends on your need."; };
@@ -516,7 +516,7 @@ async function adminSbView() {
     <form id="adminLoginForm">
      <div class="field"><label for="adEmail">Email</label><input type="email" id="adEmail" autocomplete="email" required></div>
      <div class="field"><label for="adPass">Password</label><input type="password" id="adPass" autocomplete="current-password" required></div>
-     <p class="error" id="adErr"></p><button class="btn" type="submit">Login</button></form></div>`;
+     <p class="error" id="adErr" role="alert" aria-live="assertive"></p><button class="btn" type="submit">Login</button></form></div>`;
     document.getElementById("adminLoginForm").onsubmit = async e => {
       e.preventDefault();
       try {
