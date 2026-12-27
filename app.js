@@ -1,3 +1,17 @@
+
+// Show/hide password toggle (delegated; works for signup, login and admin forms)
+document.addEventListener("click", function (e) {
+  const btn = e.target.closest("[data-pw-toggle]");
+  if (!btn) return;
+  const input = document.getElementById(btn.getAttribute("data-pw-toggle"));
+  if (!input) return;
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  btn.textContent = show ? "Hide" : "Show";
+  btn.setAttribute("aria-pressed", String(show));
+  btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  input.focus();
+});
 "use strict";
 /* STAFFOVA — standalone client-side app.
    Backend: Supabase (REST/Auth via plain fetch) when config.js has
@@ -325,7 +339,7 @@ function signupView() {
   <form id="signupForm">
    <div class="field"><label for="suName">Full name</label><input id="suName" autocomplete="name" required></div>
    <div class="field"><label for="suEmail">Email</label><input type="email" id="suEmail" autocomplete="email" required></div>
-   <div class="field"><label for="suPass">Password</label><input type="password" id="suPass" autocomplete="new-password" minlength="6" required></div>
+   <div class="field"><label for="suPass">Password</label><span class="small">At least 6 characters.</span><input type="password" id="suPass" autocomplete="new-password" minlength="6" required><button type="button" class="pw-toggle" data-pw-toggle="suPass" aria-pressed="false" aria-label="Show password">Show</button></div>
    <label class="checkbox"><input type="checkbox" id="suAccept"> <span>I accept the <a href="#/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a> and <a href="#/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
    <p class="error" id="suErr" role="alert" aria-live="assertive"></p><button class="btn" type="submit">Sign up</button>
    <p class="small">Already have an account? <a href="#/login">Login</a></p>
@@ -362,7 +376,7 @@ function loginView() {
   appEl.innerHTML = `<div class="form-card"><h1>Login</h1>
   <form id="loginForm">
    <div class="field"><label for="liEmail">Email</label><input type="email" id="liEmail" autocomplete="email" required></div>
-   <div class="field"><label for="liPass">Password</label><input type="password" id="liPass" autocomplete="current-password" required></div>
+   <div class="field"><label for="liPass">Password</label><input type="password" id="liPass" autocomplete="current-password" required><button type="button" class="pw-toggle" data-pw-toggle="liPass" aria-pressed="false" aria-label="Show password">Show</button></div>
    <p class="error" id="liErr" role="alert" aria-live="assertive"></p><button class="btn" type="submit">Login</button>
    <p class="small">New here? <a href="#/signup">Create an account</a></p>
   </form></div>`;
@@ -515,7 +529,7 @@ async function adminSbView() {
     <p>Login with the owner account to open the dashboard.</p>
     <form id="adminLoginForm">
      <div class="field"><label for="adEmail">Email</label><input type="email" id="adEmail" autocomplete="email" required></div>
-     <div class="field"><label for="adPass">Password</label><input type="password" id="adPass" autocomplete="current-password" required></div>
+     <div class="field"><label for="adPass">Password</label><input type="password" id="adPass" autocomplete="current-password" required><button type="button" class="pw-toggle" data-pw-toggle="adPass" aria-pressed="false" aria-label="Show password">Show</button></div>
      <p class="error" id="adErr" role="alert" aria-live="assertive"></p><button class="btn" type="submit">Login</button></form></div>`;
     document.getElementById("adminLoginForm").onsubmit = async e => {
       e.preventDefault();
