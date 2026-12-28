@@ -460,7 +460,9 @@ function chatView() {
   document.getElementById("chatForm").onsubmit = async e => {
     e.preventDefault();
     const input = document.getElementById("chatInput");
-    const text = input.value.trim(); if (!text) return;
+    const sendBtn = e.target.querySelector('button[type="submit"]');
+    const text = input.value.trim(); if (!text || sendBtn.disabled) return;
+    sendBtn.disabled = true; sendBtn.textContent = "Sending...";
     const me = currentUser();
     const reply = agentReply(me, text);
     if (SB_ON) {
@@ -469,12 +471,14 @@ function chatView() {
         await sbInsert("messages", { user_id: me.id, sender: "user", body: text }, token);
         await sbInsert("messages", { user_id: me.id, sender: "agent", body: reply }, token);
         me.chat = me.chat.concat([{ from: "user", text }, { from: "agent", text: reply }]);
-      } catch (err) { alert(err.message + " Your message was not sent — it is still in the box."); return; }
+      } catch (err) { sendBtn.disabled = false; sendBtn.textContent = "Send"; alert(err.message + " Your message was not sent — it is still in the box."); return; }
     } else {
       updateUser(me.email, { chat: me.chat.concat([{ from: "user", text }, { from: "agent", text: reply }]) });
     }
     input.value = "";
+    sendBtn.disabled = false; sendBtn.textContent = "Send";
     draw();
+    input.focus();
   };
 }
 function checkoutView() {
@@ -493,7 +497,10 @@ function checkoutView() {
   document.getElementById("coPkg").onchange = summary; summary();
   document.getElementById("coForm").onsubmit = async e => {
     e.preventDefault();
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    if (submitBtn.disabled) return;
     if (!document.getElementById("coAccept").checked) { document.getElementById("coErr").textContent = "Please accept the Terms and Refund Policy."; return; }
+    submitBtn.disabled = true; submitBtn.textContent = "Placing demo order...";
     const pkg = document.getElementById("coPkg").value, p = PACKAGES[pkg];
     const order = { id: "STF-" + Date.now(), email: u.email, package: pkg, setup: p.setup, monthly: p.monthly, total: p.setup + p.monthly, status: "Demo order confirmed (no money charged)", createdAt: new Date().toISOString(), steps: ["Application received", "Agent built: " + u.agent.name, "First deliverable in preparation", "Review & approval by you"], deliverable: "First work plan for: " + u.application.goal };
     if (SB_ON) {
@@ -501,7 +508,7 @@ function checkoutView() {
         const rows = await sbInsert("orders", { user_id: u.id, package: pkg, amount: order.total, status: "demo",
           data: { display_id: order.id, setup: p.setup, monthly: p.monthly, steps: order.steps, deliverable: order.deliverable } }, sbSession().access_token);
         SB_ORDERS = [mapOrder(rows[0])].concat(SB_ORDERS);
-      } catch (err) { document.getElementById("coErr").textContent = err.message + " Please try again."; return; }
+      } catch (err) { submitBtn.disabled = false; submitBtn.textContent = "Start demo order — no payment"; document.getElementById("coErr").textContent = err.message + " Please try again."; return; }
     } else {
       const orders = DB.get("orders", []); orders.push(order); DB.set("orders", orders);
     }

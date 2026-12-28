@@ -72,3 +72,6 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 /* Password show/hide toggle (27 Dec 2026) */
 .pw-toggle{margin-top:6px;padding:6px 14px;border-radius:999px;border:1px solid var(--line,#334155);background:transparent;color:inherit;font:inherit;font-size:.85rem;font-weight:600;cursor:pointer}
 .pw-toggle:hover{border-color:var(--accent2,#38bdf8)}
+
+/* Disabled submit state (28 Dec 2026): double-submit guard feedback */
+.btn:disabled{opacity:.55;cursor:not-allowed}
