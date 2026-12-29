@@ -370,6 +370,9 @@ function signupView() {
     const err = document.getElementById("suErr");
     if (!document.getElementById("suAccept").checked) { err.textContent = "Please accept the Terms & Conditions and Privacy Policy to continue."; return; }
     const email = suEmail.value.trim().toLowerCase();
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true; submitBtn.textContent = "Creating account...";
     if (SB_ON) {
       const name = suName.value.trim(), acceptedAt = new Date().toISOString();
       try {
@@ -381,12 +384,13 @@ function signupView() {
           await sbLoadUser();
           location.hash = "#/application"; render();
         } else {
+          submitBtn.disabled = false; submitBtn.textContent = "Sign up";
           err.innerHTML = '<span class="ok">Account created. Please check your email and confirm your account, then <a href="#/login">login</a> to continue.</span>';
         }
-      } catch (e2) { err.textContent = /already|registered|exists/i.test(e2.message) ? "An account with this email already exists. Please login." : e2.message; }
+      } catch (e2) { submitBtn.disabled = false; submitBtn.textContent = "Sign up"; err.textContent = /already|registered|exists/i.test(e2.message) ? "An account with this email already exists. Please login." : e2.message; }
       return;
     }
-    if (users().some(u => u.email === email)) { err.textContent = "An account with this email already exists. Please login."; return; }
+    if (users().some(u => u.email === email)) { submitBtn.disabled = false; submitBtn.textContent = "Sign up"; err.textContent = "An account with this email already exists. Please login."; return; }
     const user = { name: suName.value.trim(), email, passHash: await sha256(suPass.value), acceptedAt: new Date().toISOString(), application: null, agent: null, chat: [], createdAt: new Date().toISOString() };
     const all = users(); all.push(user); saveUsers(all);
     DB.set("session", email);
@@ -404,6 +408,9 @@ function loginView() {
   document.getElementById("loginForm").onsubmit = async e => {
     e.preventDefault();
     const email = liEmail.value.trim().toLowerCase();
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true; submitBtn.textContent = "Logging in...";
     if (SB_ON) {
       try {
         const data = await sbFetch("/auth/v1/token?grant_type=password", { method: "POST",
@@ -412,6 +419,7 @@ function loginView() {
         const me = await sbLoadUser();
         location.hash = me && me.application ? "#/dashboard" : "#/application"; render();
       } catch (e2) {
+        submitBtn.disabled = false; submitBtn.textContent = "Login";
         document.getElementById("liErr").textContent = /confirm/i.test(e2.message)
           ? "Please confirm your email first — check your inbox for the confirmation link."
           : "Invalid email or password.";
@@ -419,7 +427,7 @@ function loginView() {
       return;
     }
     const u = users().find(x => x.email === email);
-    if (!u || u.passHash !== await sha256(liPass.value)) { document.getElementById("liErr").textContent = "Invalid email or password."; return; }
+    if (!u || u.passHash !== await sha256(liPass.value)) { submitBtn.disabled = false; submitBtn.textContent = "Login"; document.getElementById("liErr").textContent = "Invalid email or password."; return; }
     DB.set("session", email);
     location.hash = u.application ? "#/dashboard" : "#/application";
   };
@@ -435,6 +443,9 @@ function applicationView() {
   </form></div>`;
   document.getElementById("appForm").onsubmit = async e => {
     e.preventDefault();
+    const submitBtn = e.target.querySelector('button[type="submit"]');
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true; submitBtn.textContent = "Creating your agent...";
     const app = {};
     ["business", "industry", "goal", "audience", "tasks", "budget", "timeline", "tone", "links", "notes"].forEach(k => app[k] = document.getElementById("ap_" + k).value.trim());
     const role = /content|reel|social|video/i.test(app.tasks) ? "Content Agent" : /support|reply|customer/i.test(app.tasks) ? "Support Agent" : /sale|lead/i.test(app.tasks) ? "Sales Agent" : "Operations Agent";
@@ -447,7 +458,7 @@ function applicationView() {
         await sbInsert("agents", { user_id: u.id, name: agent.name, role: agent.role, data: {} }, token);
         await sbInsert("messages", { user_id: u.id, sender: "agent", body: welcome }, token);
         await sbLoadUser();
-      } catch (err) { alert(err.message + " Your answers are still in the form — please try again."); return; }
+      } catch (err) { submitBtn.disabled = false; submitBtn.textContent = "Create my agent"; alert(err.message + " Your answers are still in the form — please try again."); return; }
     } else {
       updateUser(u.email, { application: app, agent, chat: [{ from: "agent", text: welcome }] });
     }
