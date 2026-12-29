@@ -28,6 +28,20 @@ const PACKAGES = {
 };
 const inr = n => "₹" + Number(n).toLocaleString("en-IN");
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/* Spam guard for public forms: honeypot field (bots fill it, humans never
+   see it), a minimum fill time, and a per-browser cooldown. Returns true
+   when the submission looks like spam and must be silently dropped. */
+const PAGE_LOADED_AT = Date.now();
+function spamGuard(form, honeypotId, cooldownKey, cooldownMs, minFillMs) {
+  const hp = document.getElementById(honeypotId);
+  if (hp && hp.value) return true;
+  const renderedAt = Number(form.dataset.renderedAt || PAGE_LOADED_AT);
+  if (Date.now() - renderedAt < minFillMs) return true;
+  const last = Number(DB.get(cooldownKey, 0)) || 0;
+  if (Date.now() - last < cooldownMs) return "cooldown";
+  return false;
+}
+const markSubmitted = key => DB.set(key, Date.now());
 async function sha256(text) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -279,17 +293,24 @@ function contactView() {
   <form id="contactForm">
    <div class="field"><label for="ctName">Name</label><input id="ctName" autocomplete="name" required></div>
    <div class="field"><label for="ctEmail">Email</label><input type="email" id="ctEmail" autocomplete="email" required></div>
-   <div class="field"><label for="ctMsg">Message</label><textarea id="ctMsg" rows="5" required></textarea></div>
+   <div class="field"><label for="ctMsg">Message</label><textarea id="ctMsg" rows="5" maxlength="2000" required></textarea></div>
+   <div style="position:absolute;left:-9999px" aria-hidden="true"><label>Company website<input id="ctWebsite" name="website" tabindex="-1" autocomplete="off"></label></div>
    <button class="btn" type="submit">Send message</button><p id="ctOut" role="status" aria-live="polite"></p>
    ${CONFIG.contactEmail ? `<p class="small">Prefer email? Write to <a href="mailto:${esc(CONFIG.contactEmail)}">${esc(CONFIG.contactEmail)}</a>.</p>` : ""}
   </form></div>`;
+  document.getElementById("contactForm").dataset.renderedAt = Date.now();
   document.getElementById("contactForm").onsubmit = async e => {
     e.preventDefault();
     const out = document.getElementById("ctOut");
-    const lead = { name: ctName.value, email: ctEmail.value, message: ctMsg.value };
+    const guard = spamGuard(e.target, "ctWebsite", "last_contact_at", 60000, 3000);
+    if (guard === true) { out.innerHTML = '<span class="ok">Message sent. We will reply soon.</span>'; e.target.reset(); return; }
+    if (guard === "cooldown") { out.innerHTML = '<span class="error">You just sent a message. Please wait a minute before sending another.</span>'; return; }
+    const lead = { name: ctName.value.trim().slice(0, 100), email: ctEmail.value.trim().slice(0, 200), message: ctMsg.value.trim().slice(0, 2000) };
+    if ((lead.message.match(/https?:\/\//g) || []).length > 3) { out.innerHTML = '<span class="error">Too many links in the message. Please remove some and try again.</span>'; return; }
     try {
       if (SB_ON) await sbInsert("leads", lead, (sbSession() || {}).access_token);
       else { const leads = DB.get("leads", []); leads.push(Object.assign({ at: new Date().toISOString() }, lead)); DB.set("leads", leads); }
+      markSubmitted("last_contact_at");
       out.innerHTML = '<span class="ok">Message sent. We will reply soon. If urgent, email us directly using the link below.</span>';
       e.target.reset();
     } catch (err) { out.innerHTML = '<span class="error">' + esc(err.message) + ' Your message is still in the form — please try again.</span>'; }
@@ -633,8 +654,11 @@ function render() {
 document.getElementById("navToggle").onclick = () => { const nav = document.getElementById("mainNav"); const open = nav.classList.toggle("open"); const t = document.getElementById("navToggle"); t.setAttribute("aria-expanded", open ? "true" : "false"); t.setAttribute("aria-label", open ? "Close menu" : "Open menu"); };
 document.getElementById("newsletterForm").onsubmit = async e => {
   e.preventDefault();
-  const email = document.getElementById("newsletterEmail").value.trim().toLowerCase();
+  const email = document.getElementById("newsletterEmail").value.trim().toLowerCase().slice(0, 200);
   const msg = document.getElementById("newsletterMsg");
+  const guard = spamGuard(e.target, "newsletterWebsite", "last_newsletter_at", 60000, 2000);
+  if (guard === true) { msg.textContent = "Subscribed. Welcome aboard."; e.target.reset(); return; }
+  if (guard === "cooldown") { msg.textContent = "You just subscribed. Please wait a minute before trying again."; return; }
   try {
     if (SB_ON) {
       try { await sbInsert("newsletter", { email }, (sbSession() || {}).access_token); }
@@ -643,6 +667,7 @@ document.getElementById("newsletterForm").onsubmit = async e => {
       const subs = DB.get("newsletter", []);
       if (!subs.includes(email)) { subs.push(email); DB.set("newsletter", subs); }
     }
+    markSubmitted("last_newsletter_at");
     msg.textContent = "Subscribed. Welcome aboard.";
     e.target.reset();
   } catch (err) { msg.textContent = err.message + " Please try again."; }
