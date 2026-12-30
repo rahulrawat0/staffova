@@ -639,11 +639,44 @@ function adminView() {
 }
 
 /* ---------------- Router ---------------- */
+/* Per-route tab title + meta description, so shared/bookmarked pages and
+   browser tabs say where you are instead of always showing the home title. */
+const ROUTE_META = {
+  "": ["STAFFOVA — Your AI workforce, on duty", "STAFFOVA builds custom AI agents for your business. Hire your AI staff for content, support, sales, operations and more."],
+  blog: ["Blog — STAFFOVA", "Practical guides on AI agents for real businesses: content, support, sales and operations."],
+  tools: ["Free Tools — STAFFOVA", "Three quick calculators for planning your AI staff. No signup needed."],
+  about: ["About — STAFFOVA", "STAFFOVA builds custom AI agents around your business, your customers and your goals."],
+  contact: ["Contact — STAFFOVA", "Talk to STAFFOVA about a custom AI agent for your business."],
+  terms: ["Terms & Conditions — STAFFOVA", "Terms and conditions for STAFFOVA custom AI agent services."],
+  privacy: ["Privacy Policy — STAFFOVA", "How STAFFOVA handles your account and business data."],
+  refund: ["Refund & Cancellation — STAFFOVA", "Refund and cancellation policy for STAFFOVA services."],
+  cookies: ["Cookie Policy — STAFFOVA", "How STAFFOVA uses cookies and local storage."],
+  signup: ["Create your account — STAFFOVA", "Create your STAFFOVA account and build your custom AI agent."],
+  login: ["Login — STAFFOVA", "Login to your STAFFOVA account to manage your AI agent."],
+  application: ["Application form — STAFFOVA", "Tell STAFFOVA about your business so your custom AI agent can be built."],
+  dashboard: ["Dashboard — STAFFOVA", "Your STAFFOVA dashboard: agent status and next steps."],
+  chat: ["Chat with your agent — STAFFOVA", "Chat with your STAFFOVA agent and describe exactly what you need."],
+  checkout: ["Checkout — STAFFOVA", "Review your STAFFOVA package and place your order."],
+  mywork: ["My Work — STAFFOVA", "Track your STAFFOVA orders and deliverables."],
+  admin: ["Owner Admin — STAFFOVA", "STAFFOVA owner administration."]
+};
+function setRouteMeta(page, param) {
+  let meta = ROUTE_META[page];
+  if (page === "blog" && param) {
+    const a = ARTICLES.find(x => x.id === param);
+    if (a) meta = [a.title + " — STAFFOVA Blog", a.body[0].slice(0, 155)];
+  }
+  if (!meta) meta = ["Page not found — STAFFOVA", ROUTE_META[""][1]];
+  document.title = meta[0];
+  const desc = document.querySelector('meta[name="description"]');
+  if (desc) desc.setAttribute("content", meta[1]);
+}
 function render() {
   authLinks();
   document.getElementById("mainNav").classList.remove("open");
   const hash = location.hash.replace(/^#\/?/, "");
   const [page, param] = hash.split("/");
+  setRouteMeta(page, param);
   requestAnimationFrame(() => { window.scrollTo({top:0,left:0,behavior:'instant'}); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; });
   if (!page) homeView();
   else if (page === "blog" && param) articleView(param);
