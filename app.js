@@ -671,9 +671,12 @@ function setRouteMeta(page, param) {
   const desc = document.querySelector('meta[name="description"]');
   if (desc) desc.setAttribute("content", meta[1]);
 }
-function render() {
+function render(moveFocus) {
   authLinks();
   document.getElementById("mainNav").classList.remove("open");
+  const navToggle = document.getElementById("navToggle");
+  navToggle.setAttribute("aria-expanded", "false");
+  navToggle.setAttribute("aria-label", "Open menu");
   const hash = location.hash.replace(/^#\/?/, "");
   const [page, param] = hash.split("/");
   setRouteMeta(page, param);
@@ -694,6 +697,9 @@ function render() {
   else if (page === "mywork") myWorkView();
   else if (page === "admin") adminView();
   else appEl.innerHTML = "<h1>Page not found</h1><p><a href='#/'>Go home</a></p>";
+  /* SPA route change: move keyboard/screen-reader focus to the new page
+     (main has tabindex="-1"); not on first load, so we never steal focus. */
+  if (moveFocus) appEl.focus({ preventScroll: true });
 }
 document.getElementById("navToggle").onclick = () => { const nav = document.getElementById("mainNav"); const open = nav.classList.toggle("open"); const t = document.getElementById("navToggle"); t.setAttribute("aria-expanded", open ? "true" : "false"); t.setAttribute("aria-label", open ? "Close menu" : "Open menu"); };
 document.getElementById("newsletterForm").onsubmit = async e => {
@@ -716,7 +722,7 @@ document.getElementById("newsletterForm").onsubmit = async e => {
     e.target.reset();
   } catch (err) { msg.textContent = err.message + " Please try again."; }
 };
-window.addEventListener("hashchange", render);
+window.addEventListener("hashchange", () => render(true));
 document.querySelectorAll(".site-footer a[href^='#/']").forEach(a => {
   a.addEventListener("click", e => {
     e.preventDefault();
@@ -726,4 +732,6 @@ document.querySelectorAll(".site-footer a[href^='#/']").forEach(a => {
     setTimeout(() => { window.scrollTo({top:0,left:0,behavior:'instant'}); document.documentElement.scrollTop = 0; }, 50);
   });
 });
+const copyrightYear = document.getElementById("copyrightYear");
+if (copyrightYear) copyrightYear.textContent = new Date().getFullYear();
 (async () => { if (SB_ON) { try { await sbLoadUser(); } catch (e) { /* stay logged out */ } } render(); })();
