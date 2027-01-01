@@ -27,6 +27,18 @@ const PACKAGES = {
   Pro: { setup: 19999, monthly: 11999, blurb: "Priority agent, complex workflows, daily support." }
 };
 const inr = n => "₹" + Number(n).toLocaleString("en-IN");
+/* Read a numeric tool input, clamping it to a sane range and showing the
+   corrected value back to the visitor (negative or impossible inputs used
+   to produce nonsense results, e.g. a negative monthly saving). */
+function readClamped(id, min, max) {
+  const el = document.getElementById(id);
+  let v = Number(el.value);
+  if (!Number.isFinite(v)) v = min;
+  const clamped = Math.min(max, Math.max(min, v));
+  el.value = clamped;
+  el.setAttribute("aria-invalid", String(clamped !== v));
+  return clamped;
+}
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 /* Spam guard for public forms: honeypot field (bots fill it, humans never
    see it), a minimum fill time, and a per-browser cooldown. Returns true
@@ -253,22 +265,24 @@ function toolsView() {
   appEl.innerHTML = `<h1>Free Tools</h1><p class="lead">Three quick calculators. No signup needed.</p>
   <div class="grid">
    <div class="card"><h3>Savings Calculator</h3>
-    <div class="field"><label for="svHours">Hours/week spent on repetitive work</label><input type="number" inputmode="decimal" id="svHours" value="10" min="0"></div>
-    <div class="field"><label for="svRate">Your time value (₹/hour)</label><input type="number" inputmode="decimal" id="svRate" value="500" min="0"></div>
+    <div class="field"><label for="svHours">Hours/week spent on repetitive work</label><input type="number" inputmode="decimal" id="svHours" value="10" min="0" max="168" step="0.5"></div>
+    <div class="field"><label for="svRate">Your time value (₹/hour)</label><input type="number" inputmode="decimal" id="svRate" value="500" min="0" max="100000" step="50"></div>
     <button class="btn" id="svBtn">Calculate</button><p id="svOut" class="ok" role="status" aria-live="polite"></p></div>
    <div class="card"><h3>Agent Finder Quiz</h3>
     <div class="field"><label for="afNeed">What eats most of your time?</label><select id="afNeed"><option value="Content Agent">Content & social media</option><option value="Support Agent">Customer replies</option><option value="Sales Agent">Leads & follow-ups</option><option value="Operations Agent">Reports & admin</option></select></div>
     <div class="field"><label for="afFreq">How often?</label><select id="afFreq"><option>Daily</option><option>Weekly</option><option>Monthly</option></select></div>
     <button class="btn" id="afBtn">Find my agent</button><p id="afOut" class="ok" role="status" aria-live="polite"></p></div>
    <div class="card"><h3>Package Estimator</h3>
-    <div class="field"><label for="peJobs">Number of jobs for your agent</label><input type="number" inputmode="numeric" id="peJobs" value="2" min="1" max="10"></div>
+    <div class="field"><label for="peJobs">Number of jobs for your agent</label><input type="number" inputmode="numeric" id="peJobs" value="2" min="1" max="10" step="1"></div>
     <div class="field"><label for="peSpeed">Turnaround</label><select id="peSpeed"><option value="0">Standard</option><option value="1">Fast</option><option value="2">Priority</option></select></div>
     <button class="btn" id="peBtn">Estimate</button><p id="peOut" class="ok" role="status" aria-live="polite"></p></div>
   </div>`;
   document.getElementById("svBtn").onclick = () => {
-    const h = +document.getElementById("svHours").value || 0, r = +document.getElementById("svRate").value || 0;
+    const h = readClamped("svHours", 0, 168), r = readClamped("svRate", 0, 100000);
+    const out = document.getElementById("svOut");
+    if (h <= 0 || r <= 0) { out.textContent = "Enter hours per week and a time value above 0 to see your estimate."; return; }
     const monthly = h * r * 4.33;
-    document.getElementById("svOut").textContent = "You spend about " + inr(Math.round(monthly)) + "/month of time on this. An agent from " + inr(4999) + "/month could return most of it.";
+    out.textContent = "You spend about " + inr(Math.round(monthly)) + "/month of time on this. An agent from " + inr(4999) + "/month could return most of it.";
   };
   document.getElementById("afBtn").onclick = () => {
     const need = document.getElementById("afNeed").value, freq = document.getElementById("afFreq").value;
@@ -276,10 +290,16 @@ function toolsView() {
     document.getElementById("afOut").innerHTML = "You need a <strong>" + need + "</strong>. Suggested package: <strong>" + pkg + "</strong> (" + inr(PACKAGES[pkg].setup) + " setup + " + inr(PACKAGES[pkg].monthly) + "/month). <a href='#/signup'>Create it</a>";
   };
   document.getElementById("peBtn").onclick = () => {
-    const jobs = +document.getElementById("peJobs").value || 1, speed = +document.getElementById("peSpeed").value;
+    const jobs = Math.round(readClamped("peJobs", 1, 10)), speed = +document.getElementById("peSpeed").value;
+    document.getElementById("peJobs").value = jobs;
     const pkg = jobs >= 4 || speed === 2 ? "Pro" : jobs >= 2 || speed === 1 ? "Growth" : "Starter";
     document.getElementById("peOut").textContent = "Estimated package: " + pkg + " — " + inr(PACKAGES[pkg].setup) + " setup + " + inr(PACKAGES[pkg].monthly) + "/month. Final quote depends on your need.";
   };
+  [["svHours", "svBtn"], ["svRate", "svBtn"], ["peJobs", "peBtn"]].forEach(([inputId, btnId]) => {
+    const input = document.getElementById(inputId);
+    input.addEventListener("input", () => input.removeAttribute("aria-invalid"));
+    input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); document.getElementById(btnId).click(); } });
+  });
 }
 function aboutView() {
   appEl.innerHTML = `<div class="article"><h1>About STAFFOVA</h1>
