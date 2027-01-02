@@ -352,12 +352,12 @@ const LEGAL = {
   ]],
   privacy: ["Privacy Policy", [
     "We collect account details (name, email), your application form answers, chat messages, orders and contact messages, only to provide and improve the service.",
-    "Passwords are stored only as SHA-256 hashes, never in plain text. In local mode, your data stays in your browser storage on your device.",
+    "Passwords are never stored in plain text. Account passwords are handled by our authentication provider and are not visible to us; only in local/demo mode is a SHA-256 hash kept in your browser storage on your device.",
     "We do not sell personal data. We share data only with service providers needed to run STAFFOVA, or where law requires.",
     "Under India's Digital Personal Data Protection Act, 2023, you may request access, correction or erasure of your personal data by contacting us. We will respond within a reasonable time.",
     "We retain data only as long as needed for the service, legal compliance and dispute resolution.",
     "Contact us via the Contact page for any privacy request."
-  ]],
+  ], "2 January 2027"],
   refund: ["Refund & Cancellation", [
     "Setup fees cover agent design and build work that begins after order confirmation; once build work has started, setup fees are non-refundable except where we fail to deliver the agreed agent.",
     "Monthly fees may be cancelled anytime; cancellation takes effect at the end of the current billing month and no partial-month refund is provided.",
@@ -372,8 +372,8 @@ const LEGAL = {
   ]]
 };
 function legalView(key) {
-  const [title, paras] = LEGAL[key];
-  appEl.innerHTML = `<div class="legal"><h1>${title}</h1><p class="small">Last updated: 22 December 2026</p>${paras.map(p => `<p>${p}</p>`).join("")}</div>`;
+  const [title, paras, updated] = LEGAL[key];
+  appEl.innerHTML = `<div class="legal"><h1>${title}</h1><p class="small">Last updated: ${updated || "22 December 2026"}</p>${paras.map(p => `<p>${p}</p>`).join("")}</div>`;
 }
 function signupView() {
   appEl.innerHTML = `<div class="form-card"><h1>Create your account</h1>
